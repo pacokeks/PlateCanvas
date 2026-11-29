@@ -1,0 +1,78 @@
+local _, namespace = ...
+
+local TextSettings = {}
+local Config = namespace.Config
+local CATEGORIES = {
+    name = true, level = true, health = true, healthPercent = true, cast = true,
+    castTime = true, castTarget = true, npcName = true, npcTitle = true,
+    buffs = true, debuffs = true,
+}
+local TOGGLEABLE = {level = true, health = true, healthPercent = true}
+local LEGACY_GROUPS = {
+    castTime = "cast", castTarget = "cast",
+    npcName = "name", npcTitle = "name",
+}
+local MIN_OFFSET = -50
+local MAX_OFFSET = 50
+
+local function isValidOffset(value)
+    return type(value) == "number" and
+        value >= MIN_OFFSET and value <= MAX_OFFSET
+end
+
+local function normalizeOffset(value)
+    if not isValidOffset(value) then return 0 end
+    return math.floor(value * 10 + 0.5) / 10
+end
+
+function TextSettings:Initialize(database)
+    self.database = database
+    local hidden = type(database.hiddenText) == "table" and database.hiddenText or {}
+    database.hiddenText = {}
+    for key in pairs(TOGGLEABLE) do
+        if hidden[key] == true then database.hiddenText[key] = true end
+    end
+    local saved = type(database.textOffsets) == "table" and
+        database.textOffsets or {}
+    database.textOffsets = {}
+    Config.textOffsets = {}
+    for category in pairs(CATEGORIES) do
+        local savedPosition = saved[category]
+        if savedPosition == nil and LEGACY_GROUPS[category] then
+            savedPosition = saved[LEGACY_GROUPS[category]]
+        end
+        local position = type(savedPosition) == "table" and savedPosition or {}
+        local x, y = normalizeOffset(position.x), normalizeOffset(position.y)
+        Config.textOffsets[category] = {x = x, y = y}
+        database.textOffsets[category] = {x = x, y = y}
+    end
+end
+
+function TextSettings:CanToggle(category)
+    return TOGGLEABLE[category] == true
+end
+
+function TextSettings:IsShown(category)
+    return not self.database.hiddenText[category]
+end
+
+function TextSettings:SetShown(category, shown)
+    if not self:CanToggle(category) or type(shown) ~= "boolean" then return false end
+    self.database.hiddenText[category] = not shown or nil
+    return true
+end
+
+function TextSettings:SetOffset(category, axis, value)
+    if not CATEGORIES[category] or (axis ~= "x" and axis ~= "y") or
+        not isValidOffset(value) then
+        return false
+    end
+    local offset = normalizeOffset(value)
+    Config.textOffsets[category][axis] = offset
+    self.database.textOffsets[category][axis] = offset
+    return true
+end
+
+namespace.TextSettings = TextSettings
+
+return TextSettings

@@ -1,0 +1,46 @@
+## Interface: 16001
+## Title: PlateCanvas
+## Notes: PlateCanvas - Nameplates
+## Author: Pascal
+## Version: 1.0.1
+## IconTexture: Interface\AddOns\PlateCanvas\icon.png
+## SavedVariables: PlateCanvasDB, PlateCanvasProfilesDB
+
+Identity.lua
+Compatibility.lua
+Config.lua
+Preset.lua
+ForeverPreset.lua
+StandardProfile.lua
+ColorSettings.lua
+FontSettings.lua
+TextSettings.lua
+PlateDimensions.lua
+PlateTypes.lua
+HealthFormat.lua
+DisplayText.lua
+FactionBadge.lua
+NpcClassification.lua
+TargetIndicator.lua
+RaidTargetIndicator.lua
+Appearance.lua
+FriendlyNameStyle.lua
+FrameLayout.lua
+CombatState.lua
+Interrupts.lua
+KickTracker.lua
+CastDuration.lua
+AuraDisplay.lua
+NameplateStacking.lua
+ForeverEncounterData.lua
+Rules.lua
+Runtime.lua
+BlizzardRuntime.lua
+Menu.lua
+ColorMenu.lua
+FontMenu.lua
+Preview.lua
+PlateTypeMenu.lua
+EncounterMenu.lua
+ProfileMenu.lua
+Core.lua
