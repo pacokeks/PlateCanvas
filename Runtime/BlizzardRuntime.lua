@@ -275,6 +275,16 @@ function BlizzardRuntime:Disable()
     clearRecords()
 end
 
+-- Core also calls these after a setting changes. They only affect the custom
+-- renderer: the value is saved and applies after switching back, so do nothing here.
+for _, method in ipairs({
+    "ApplyAuraSettings", "ApplyBuffSize", "ApplyDebuffSize", "ApplyFonts", "ApplyTextPositions",
+    "RefreshClassificationMarkers", "RefreshFactionBadges", "RefreshImportantCasts",
+    "RefreshQuestieIcons", "UpdateCastTargets", "UpdateSelectionIndicators",
+}) do
+    BlizzardRuntime[method] = function() end
+end
+
 namespace.BlizzardRuntime = BlizzardRuntime
 
 return BlizzardRuntime

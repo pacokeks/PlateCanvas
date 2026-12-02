@@ -1,6 +1,6 @@
-local _, addon = ...
-local PlateTypes = addon.PlateTypes
-local Config = addon.Config
+local _, namespace = ...
+local PlateTypes = namespace.PlateTypes
+local Config = namespace.Config
 local Editor = {type = "all", text = "name", tab = "bars", sharedTab = "bars"}
 local TYPE_OPTIONS = {{"all", "All Types"}}
 for _, entry in ipairs(PlateTypes.types) do
@@ -42,9 +42,9 @@ end
 
 function Editor:Apply(field, value, category)
     if PlateTypes:Set(self.type, field, value, category) then
-        addon.Runtime:RefreshPlateType(self.type, field == "enabled")
+        namespace.Runtime:RefreshPlateType(self.type, field == "enabled")
         self:Refresh()
-        addon.Preview:Refresh()
+        namespace.Preview:Refresh()
     end
 end
 
@@ -62,9 +62,9 @@ function Editor:PickColor(field, category)
     local initial = original or self:GetColor(field, category)
     local function change(value)
         PlateTypes:Set(key, field, value, category)
-        addon.Runtime:RefreshPlateType(key)
+        namespace.Runtime:RefreshPlateType(key)
         self:Refresh()
-        addon.Preview:Refresh()
+        namespace.Preview:Refresh()
     end
     local function apply() change({picker:GetColorRGB()}) end
     local function cancel() change(original) end
@@ -82,14 +82,14 @@ function Editor:PickColor(field, category)
 end
 
 function Editor:GetColor(field, category)
-    if category then return addon.FontSettings:GetTextColor(category) end
+    if category then return namespace.FontSettings:GetTextColor(category) end
     if field == "cast" then
         return self.type == "friendlyPlayer" and Config.colors.normalCast or Config.colors.interruptReadyCast
     end
     if field == "castBackground" then return PlateTypes.styles[self.type].background or Config.colors.castBackground end
     if field == "castBorder" then return Config.colors.border end
     return field == "background" and
-        Config.colors.background or Config.colors[addon.Preview.colorCategory] or Config.colors.safe
+        Config.colors.background or Config.colors[namespace.Preview.colorCategory] or Config.colors.safe
 end
 
 function Editor:Refresh()
@@ -112,7 +112,7 @@ function Editor:Refresh()
     end
     local style = PlateTypes.styles[self.type]
     local text = style.text[self.text]
-    local standard = addon.Profiles.Standard.plateTypes[self.type] or {}
+    local standard = namespace.Profiles.Standard.plateTypes[self.type] or {}
     local standardText = standard.text and standard.text[self.text] or {}
     local npc = PlateTypes:IsNpc(self.type)
     local sample = {plateType = self.type, friendlyNpc = npc,
@@ -122,11 +122,11 @@ function Editor:Refresh()
     local x, y = PlateTypes:GetOffsets(sample, self.text)
     sample.sharedDefaults = nil
     local size = Config[self.text .. "FontSize"] or Config.nameFontSize
-    if self.text == "title" and npc then size = addon.GetFriendlyNpcOption("titleSize") end
-    if self.text == "name" and npc then size = addon.GetFriendlyNpcOption("nameSize") end
-    if npc and (self.text == "health" or self.text == "healthPercent") then size = addon.GetFriendlyNpcOption("healthSize") end
+    if self.text == "title" and npc then size = namespace.GetFriendlyNpcOption("titleSize") end
+    if self.text == "name" and npc then size = namespace.GetFriendlyNpcOption("nameSize") end
+    if npc and (self.text == "health" or self.text == "healthPercent") then size = namespace.GetFriendlyNpcOption("healthSize") end
     if sample.friendlyPlayer and (self.text == "name" or self.text == "title") then
-        size = addon.plateDefaults.friendlyplayer.nameSize
+        size = namespace.plateDefaults.friendlyplayer.nameSize
     end
     if self.text == "castTime" or self.text == "castTarget" then size = Config.castFontSize end
     local outline = self.text == "name" and Config.nameOutline or 1
@@ -143,15 +143,15 @@ function Editor:Refresh()
         castBackgroundOpacity = Config.colors.castBackground[4], castBorderOpacity = Config.colors.border[4],
         offset = Config.plateOffsetY, buffSize = Config.buffSizeLevel, debuffSize = Config.debuffSizeLevel,
         x = x, y = y, size = size, outline = outline,
-        nameOnlySize = text.size or addon.GetFriendlyNpcOption(sample.neutralNpc and "neutralNameSize" or "nameOnlySize"),
-        nameOnlyOutline = text.outline or addon.GetFriendlyNpcOption("nameOutline")}
+        nameOnlySize = text.size or namespace.GetFriendlyNpcOption(sample.neutralNpc and "neutralNameSize" or "nameOnlySize"),
+        nameOnlyOutline = text.outline or namespace.GetFriendlyNpcOption("nameOutline")}
     self.npcStyle:SetShown(npc)
     self.npcStyle.label:SetShown(npc)
     self.npcStyle:Refresh(PlateTypes:IsEnabled(self.type))
     self.enableNpc:SetShown(npc)
     self.guildVisibility:SetShown(sample.friendlyPlayer)
     self.guildVisibility.label:SetShown(sample.friendlyPlayer)
-    self.guildVisibility:Refresh(PlateTypes:IsTextShown(sample, "title", addon.plateDefaults.friendlyplayer.showGuild))
+    self.guildVisibility:Refresh(PlateTypes:IsTextShown(sample, "title", namespace.plateDefaults.friendlyplayer.showGuild))
     if self.playerVisibility then
         self.playerVisibility:SetShown(self.type == "friendlyPlayer")
         self.playerVisibility.label:SetShown(self.type == "friendlyPlayer")
@@ -178,25 +178,25 @@ function Editor:Refresh()
             control.slider.label:SetText(npcName and "Name size with health bar" or setting.label)
         end
         control.slider:SetValue(value or fallback or 0)
-        control.slider.valueText:SetText(addon.Menu:FormatDefaultValue(value or fallback or 0, default or fallback or 0))
+        control.slider.valueText:SetText(namespace.Menu:FormatDefaultValue(value or fallback or 0, default or fallback or 0))
     end
     local showBar = PlateTypes:ShowsHealthBar(sample)
     local visibility = {showBar = showBar, showCast = PlateTypes:ShowsCastBar(sample, showBar),
         showBuffs = PlateTypes:ShowsAura(sample, "showBuffs", showBar),
         showDebuffs = PlateTypes:ShowsAura(sample, "showDebuffs", showBar)}
     for _, control in ipairs(self.visibility) do control.checkbox:Refresh(visibility[control.key]) end
-    self.levelVisibility:Refresh(PlateTypes:IsTextShown(sample, "level", addon.TextSettings:IsShown("level")))
+    self.levelVisibility:Refresh(PlateTypes:IsTextShown(sample, "level", namespace.TextSettings:IsShown("level")))
     local visible = self.text ~= "level" and self.text ~= "health" and self.text ~= "healthPercent"
-        or addon.TextSettings:IsShown(self.text)
+        or namespace.TextSettings:IsShown(self.text)
     self.textVisible:Refresh(text.visible == nil and visible or text.visible == true)
     self.refreshing = false
 end
 
 function Editor:Create(menu)
     local panel = menu:CreatePanel("PlateCanvasPlateTypes", "PLATE TYPES", function()
-        addon.Preview:SetPlateType(self.type)
+        namespace.Preview:SetPlateType(self.type)
         self:Refresh()
-    end, function() addon.Preview:SetPlateType(nil) end)
+    end, function() namespace.Preview:SetPlateType(nil) end)
     self.panel = panel
     panel:SetHeight(520)
     self.groups, self.sliders, self.visibility = {}, {}, {}
@@ -204,7 +204,7 @@ function Editor:Create(menu)
     self.typeDropdown = dropdown(panel, 336, 22, -57, function() return TYPE_OPTIONS end,
         function() return self.type end, function(key)
             self.type = key
-            addon.Preview:SetPlateType(key)
+            namespace.Preview:SetPlateType(key)
             self:Refresh()
         end)
     for index, entry in ipairs({{"bars", "Modify Bars"}, {"positions", "Positions"},
@@ -223,14 +223,14 @@ function Editor:Create(menu)
     menu:CreateSharedPlateControls(self.sharedGroups.bars, self.sharedGroups.positions)
     menu:CreateText(self.sharedGroups.positions, "Name alignment", 22, -264)
     self.sharedNameAlignment = dropdown(self.sharedGroups.positions, 336, 22, -284,
-        function() return addon.FrameLayout.nameAlignments end,
+        function() return namespace.FrameLayout.nameAlignments end,
         function() return Config.nameAlignment or "default" end,
         function(key)
-            addon.Core:SetNameAlignment(key ~= "default" and key or nil)
+            namespace.Core:SetNameAlignment(key ~= "default" and key or nil)
             self.sharedNameAlignment:Refresh()
         end)
-    addon.FontMenu:CreateWindow(self.sharedGroups.fonts)
-    addon.ColorMenu:CreateWindow(self.sharedGroups.colors)
+    namespace.FontMenu:CreateWindow(self.sharedGroups.fonts)
+    namespace.ColorMenu:CreateWindow(self.sharedGroups.colors)
     for index, entry in ipairs({{"bars", "Modify Bars"}, {"cast", "Cast Bar"},
         {"text", "Text & Fonts"}, {"colors", "Colors"}}) do
         local key = entry[1]
@@ -299,7 +299,7 @@ function Editor:Create(menu)
                 end
             end
         end
-        addon.Runtime:TrackVisiblePlates()
+        namespace.Runtime:TrackVisiblePlates()
     end)
     if supportsPlayerToggle then
         self.playerVisibility = menu:CreateCheckbox(self.groups.bars, "Show friendly player plates", 22, -464, function(control)
@@ -320,7 +320,7 @@ function Editor:Create(menu)
         function() return self.text end, function(key) self.text = key; self:Refresh() end)
     self.fontDropdown = dropdown(self.groups.text, 336, 22, -347, function()
         local result = {{"default", "Font: Default"}}
-        for _, font in ipairs(addon.FontSettings:GetOptions()) do result[#result + 1] = {font.id, font.label} end
+        for _, font in ipairs(namespace.FontSettings:GetOptions()) do result[#result + 1] = {font.id, font.label} end
         return result
     end, function()
         local style = PlateTypes.styles[self.type]
@@ -333,18 +333,18 @@ function Editor:Create(menu)
         function() self:PickColor("color", self.text) end)
     self.nameAlignmentLabel = menu:CreateText(self.groups.text, "Name alignment", 22, -545)
     self.nameAlignment = dropdown(self.groups.text, 336, 22, -565,
-        function() return addon.FrameLayout.nameAlignments end,
+        function() return namespace.FrameLayout.nameAlignments end,
         function()
             local style = PlateTypes.styles[self.type]
             return style and style.text.name.alignment or "default"
         end,
         function(key) self:Apply("alignment", key ~= "default" and key or nil, "name") end)
     menu:CreateButton(self.groups.text, "Reset This Text", 22, -421, 336, function()
-        local standard = addon.Profiles:CopyStandard().plateTypes[self.type]
+        local standard = namespace.Profiles:CopyStandard().plateTypes[self.type]
         PlateTypes.styles[self.type].text[self.text] = standard and standard.text and standard.text[self.text] or {}
-        addon.Runtime:RefreshPlateType(self.type)
+        namespace.Runtime:RefreshPlateType(self.type)
         self:Refresh()
-        addon.Preview:Refresh()
+        namespace.Preview:Refresh()
     end)
     for index, entry in ipairs(PlateTypes.colors) do
         local key = entry[1]
@@ -357,17 +357,17 @@ function Editor:Create(menu)
             function() self:PickColor(key) end)
     end
     self.resetType = menu:CreateButton(panel, "Reset This Plate Type", 22, -564, 336, function()
-        local style = addon.Profiles:CopyStandard().plateTypes[self.type] or {}
+        local style = namespace.Profiles:CopyStandard().plateTypes[self.type] or {}
         style.text = style.text or {}
         for _, entry in ipairs(PlateTypes.text) do
             style.text[entry[1]] = style.text[entry[1]] or {}
         end
         PlateTypes.styles[self.type] = style
-        addon.Runtime:RefreshPlateType(self.type, true)
+        namespace.Runtime:RefreshPlateType(self.type, true)
         self:Refresh()
-        addon.Preview:Refresh()
+        namespace.Preview:Refresh()
     end)
     return panel
 end
 
-addon.PlateTypeMenu = Editor
+namespace.PlateTypeMenu = Editor

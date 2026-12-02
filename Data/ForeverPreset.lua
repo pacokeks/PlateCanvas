@@ -1,8 +1,8 @@
-local _, addon = ...
-local config = addon.Config
-local enemy = addon.plateDefaults.enemynpc
-local colors = addon.colors
-local friendly = addon.plateDefaults.friendlynpc
+local _, namespace = ...
+local config = namespace.Config
+local enemy = namespace.plateDefaults.enemynpc
+local colors = namespace.colors
+local friendly = namespace.plateDefaults.friendlynpc
 local media = "Interface\\AddOns\\PlateCanvas\\media\\"
 local plater = "Interface\\AddOns\\Plater\\"
 local hasPlater = C_AddOns and C_AddOns.GetAddOnInfo and C_AddOns.GetAddOnInfo("Plater") ~= nil
@@ -89,12 +89,12 @@ local friendlyNpcDefaults = {
     healthSize = friendly.healthTextSize,
 }
 
-function addon.GetFriendlyNpcOption(key)
+function namespace.GetFriendlyNpcOption(key)
     return friendlyNpcDefaults[key]
 end
 
 -- Keep custom NPC data out of lookups when Forever conceals the GUID.
-function addon.GetProfileNpcId(unit)
+function namespace.GetProfileNpcId(unit)
     local guid = UnitGUID(unit)
     if (issecretvalue and issecretvalue(guid)) or (canaccessvalue and not canaccessvalue(guid)) then
         return nil

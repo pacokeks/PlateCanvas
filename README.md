@@ -18,10 +18,37 @@ Download the versioned PlateCanvas ZIP from the [latest GitHub release](https://
 
 Enable **PlateCanvas** in the character-selection AddOns list and disable other nameplate addons for that character. In game, type `/platecanvas` to open settings and the preview. In **Plate Types**, choose **All Types** for shared settings or select a specific plate type to customize it.
 
+## Project Structure
+
+All files share the addon namespace (`local _, namespace = ...`). `PlateCanvas.toc` defines the load order.
+
+| Folder | Contents |
+| --- | --- |
+| `Core/` | Identity, client compatibility, runtime config, `Core` (settings API and startup), slash command |
+| `Data/` | Shipped presets, the Standard profile and encounter defaults |
+| `Settings/` | Saved settings: colors, fonts, text, dimensions, plate types, encounter rules |
+| `Logic/` | Frame-free helpers: text formatting, classification, target indicators, auras, interrupts, stacking |
+| `Runtime/` | Custom nameplate renderer. `Runtime.lua` creates the `Runtime` table and the other files extend it by topic: `PlateView`, `Lifecycle`, `Health`, `Casts`, `Kicks`, `Auras`, `Text`, `Layout`, `Selection`, `Indicators`, `UnitIdentity`, `Debug`, `Events`. Helpers used by more than one file are in `Shared.lua`. `BlizzardRuntime.lua` styles Blizzard's nameplates instead |
+| `UI/` | Settings window (`UI/Menu/`), color, font, plate type, profile and encounter panels, live preview |
+
+New runtime code belongs in the topic file that matches it. Add a new file to the toc right after the files it depends on.
+
+## Tests
+
+`tests/` holds a golden-master suite that runs the addon against a recorded WoW API mock in plain Lua 5.1. The client is not needed. Run these commands from the addon folder:
+
+```
+lua tests/check.lua      # every toc file exists and compiles, and every .lua file is listed
+lua tests/run.lua        # replay all scenarios and compare them with tests/golden
+lua tests/coverage.lua   # list addon functions that no scenario calls
+```
+
+Only run `lua tests/run.lua --record` after an intended behavior change. It overwrites the reference traces.
+
 ## Feedback
 
 When reporting a bug, include your client version, the selected profile and renderer, and the steps to reproduce it. Add the Lua error or a screenshot when available. [Open an issue](https://github.com/pacokeks/PlateCanvas/issues/new).
 
 ## License
 
-`EncounterMenu.lua`, `ProfileMenu.lua`, and `StandardProfile.lua` are available under the [GNU General Public License v3.0](LICENSE). The other code and assets retain their respective terms.
+`UI/EncounterMenu.lua`, `UI/ProfileMenu.lua`, and `Data/StandardProfile.lua` are available under the [GNU General Public License v3.0](LICENSE). The other code and assets retain their respective terms.
