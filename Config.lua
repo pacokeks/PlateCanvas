@@ -15,6 +15,12 @@ local Config = {
     targetArrowScale = 0.7,
     targetArrowHeightScale = 1.36,
     targetStyle = "arrows",
+    targetHighlightEnabled = true,
+    targetHighlightPercent = 25,
+    platerDoubleArrows = false,
+    darkFocusEnabled = true,
+    showQuestieIcon = false,
+    focusBorderEnabled = true,
     targetArrowTexture =
         "Interface\\AddOns\\PlateCanvas\\media\\arrow_double_right_64",
     targetSingleArrowTexture =

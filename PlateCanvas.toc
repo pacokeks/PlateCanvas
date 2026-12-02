@@ -2,9 +2,10 @@
 ## Title: PlateCanvas
 ## Notes: PlateCanvas - Nameplates
 ## Author: Pascal
-## Version: 1.0.1
+## Version: 1.0.2
 ## IconTexture: Interface\AddOns\PlateCanvas\icon.png
 ## SavedVariables: PlateCanvasDB, PlateCanvasProfilesDB
+## OptionalDeps: Questie
 
 Identity.lua
 Compatibility.lua

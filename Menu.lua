@@ -31,6 +31,8 @@ local TEXT_CATEGORIES = {
     {key = "castTarget", label = "Cast target"},
     {key = "buffs", label = "Buffs"},
     {key = "debuffs", label = "Debuffs"},
+    {key = "questMarker", label = "Quest Marker"},
+    {key = "questieIcon", label = "Questie Loot Icon"},
 }
 local TARGET_STYLES = {
     {key = "arrows", label = "Arrows"},
@@ -247,6 +249,14 @@ function Menu:Refresh()
         end
     end
     self.controls.emphasis:Refresh(Config.emphasisEnabled)
+    self.controls.targetHighlight:Refresh(Config.targetHighlightEnabled)
+    local highlightPercent = self.controls.targetHighlightPercent
+    highlightPercent:SetValue(Config.targetHighlightPercent)
+    highlightPercent.valueText:SetText(
+        self:FormatDefaultValue(Config.targetHighlightPercent, Standard.targetHighlightPercent))
+    self.controls.platerDoubleArrows:Refresh(Config.platerDoubleArrows)
+    self.controls.darkFocusEnabled:Refresh(Config.darkFocusEnabled)
+    self.controls.focusBorderEnabled:Refresh(Config.focusBorderEnabled)
     self.controls.factionBadge:Refresh(Config.showFactionBadge)
     local markerStyle = self.controls.classificationMarkerStyle
     if markerStyle then
@@ -297,6 +307,23 @@ function Menu:RefreshSharedPlateControls()
         end
     end
     local offsets = Config.textOffsets[self.textCategory]
+    local showQuestControls = self.textCategory == "questMarker"
+    self.questMarkerControls:SetShown(showQuestControls)
+    if showQuestControls then
+        self.controls.questMarker:Refresh(namespace.TextSettings:IsShown("questMarker"))
+        self.controls.questMarkerThick:Refresh(Config.questMarkerThick)
+        local size = self.controls.questMarkerSize
+        size:SetValue(Config.questMarkerSize)
+        size.valueText:SetText(self:FormatDefaultValue(Config.questMarkerSize, 100))
+    end
+    local showQuestieControls = self.textCategory == "questieIcon"
+    self.questieIconControls:SetShown(showQuestieControls)
+    if showQuestieControls then
+        self.controls.questieIcon:Refresh(Config.showQuestieIcon)
+        local size = self.controls.questieIconSize
+        size:SetValue(Config.questieIconSize)
+        size.valueText:SetText(self:FormatDefaultValue(Config.questieIconSize, 12))
+    end
     local defaultOffsets = Standard.textOffsets[self.textCategory] or {}
     for _, setting in ipairs(POSITION_SETTINGS) do
         local slider = self.controls[setting.key]
@@ -554,6 +581,35 @@ function Menu:CreateSharedPlateControls(bars, text)
     )
     self:CreateText(self.textPanel, "Element", 22, -72)
     self.controls.textCategory = self:CreateTextCategoryDropdown()
+    local questControls = CreateFrame("Frame", nil, self.textPanel)
+    questControls:SetAllPoints(self.textPanel)
+    questControls:Hide()
+    self.questMarkerControls = questControls
+    self.controls.questMarker = self:CreateCheckbox(questControls, "Show Quest Marker",
+        22, -333, function(control)
+            self.core:SetTextShown("questMarker", not not control:GetChecked())
+            self:Refresh()
+        end)
+    self.controls.questMarkerThick = self:CreateCheckbox(questControls, "Thicker Outline",
+        194, -333, function(control)
+            self.core:SetQuestMarkerStyle(Config.questMarkerSize, not not control:GetChecked())
+        end)
+    self.controls.questMarkerSize = self:CreateSlider(questControls,
+        namespace.TextSettings.questMarkerSize, -373, function(value)
+            self.core:SetQuestMarkerStyle(value, Config.questMarkerThick)
+        end)
+    local questieControls = CreateFrame("Frame", nil, self.textPanel)
+    questieControls:SetAllPoints(self.textPanel)
+    questieControls:Hide()
+    self.questieIconControls = questieControls
+    self.controls.questieIcon = self:CreateCheckbox(questieControls, "Show Questie Loot Icon",
+        22, -333, function(control)
+            self.core:SetQuestieIconShown(not not control:GetChecked())
+        end)
+    self.controls.questieIconSize = self:CreateSlider(questieControls,
+        namespace.TextSettings.questieIconSize, -373, function(value)
+            self.core:SetQuestieIconSize(value)
+        end)
     self:CreateSection(self.textPanel, "POSITION", -112)
     for index, setting in ipairs(POSITION_SETTINGS) do
         self.controls[setting.key] = self:CreateSlider(
@@ -610,7 +666,7 @@ function Menu:CreateWindow()
     self.panels = {}
     self.textCategory = "name"
     frame:Hide()
-    frame:SetSize(380, Config.nameplateMode == "blizzard" and 310 or 502)
+    frame:SetSize(380, Config.nameplateMode == "blizzard" and 310 or 614)
     frame:SetPoint("CENTER")
     frame:SetFrameStrata("DIALOG")
     frame:SetClampedToScreen(true)
@@ -693,15 +749,29 @@ function Menu:CreateWindow()
         end)
     self.controls.emphasis = self:CreateCheckbox(
         frame, "EZ Target", 22, -305, function() self.core:ToggleEmphasis() end)
+    self.controls.targetHighlight = self:CreateCheckbox(
+        frame, "Zielaufhellung", 194, -241, function() self.core:ToggleTargetHighlight() end)
+    self.controls.platerDoubleArrows = self:CreateCheckbox(
+        frame, "Plater-Doppelpfeile", 22, -337,
+        function() self.core:ToggleSelectionOption("platerDoubleArrows") end)
+    self.controls.darkFocusEnabled = self:CreateCheckbox(
+        frame, "Dunkle Fokusfläche", 194, -337,
+        function() self.core:ToggleSelectionOption("darkFocusEnabled") end)
+    self.controls.focusBorderEnabled = self:CreateCheckbox(
+        frame, "Türkiser Fokusrahmen", 22, -369,
+        function() self.core:ToggleSelectionOption("focusBorderEnabled") end)
+    self.controls.targetHighlightPercent = self:CreateSlider(frame,
+        {label = "Zielaufhellung (%)", min = 0, max = 100, step = 1}, -404,
+        function(value) self.core:SetTargetHighlightPercent(value) end)
     self.controls.factionBadge = self:CreateCheckbox(
         frame, "Faction Badge", 194, -305,
         function() self.core:ToggleFactionBadge() end)
     if namespace.Compatibility:GetCurrentFlavor() == "forever" then
         self.controls.firstNameOnly = self:CreateCheckbox(frame, "First name only", 194, -273,
             function() self.core:ToggleFirstNameOnly() end)
-        self:CreateText(frame, "Elite and rare markers", 22, -348)
+        self:CreateText(frame, "Elite and rare markers", 22, -460)
         self.controls.classificationMarkerStyle = self:CreateButton(
-            frame, "Icons", 194, -340, 164, function()
+            frame, "Icons", 194, -452, 164, function()
                 local nextStyle = Config.classificationMarkerStyle == "letters"
                     and "icons" or "letters"
                 self.core:SetClassificationMarkerStyle(nextStyle)
@@ -710,10 +780,10 @@ function Menu:CreateWindow()
     end
     local plateTypes = namespace.PlateTypeMenu:Create(self)
     self:CreateButton(frame, "Plate Types", 22, -122, 336, function() self:TogglePanel(plateTypes) end)
-    self:CreateButton(frame, "Profiles", 22, -391, 164, toggleProfiles)
-    self:CreateButton(frame, "Reset to Standard", 194, -391, 164,
+    self:CreateButton(frame, "Profiles", 22, -503, 164, toggleProfiles)
+    self:CreateButton(frame, "Reset to Standard", 194, -503, 164,
         function() self:ConfirmResetDefaults() end)
-    self:CreateButton(frame, "Encounter Rules", 22, -435, 336, toggleEncounterRules)
+    self:CreateButton(frame, "Encounter Rules", 22, -547, 336, toggleEncounterRules)
 end
 
 function Menu:Toggle()

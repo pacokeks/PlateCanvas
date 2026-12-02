@@ -5,15 +5,17 @@ local Config = namespace.Config
 local CATEGORIES = {
     name = true, level = true, health = true, healthPercent = true, cast = true,
     castTime = true, castTarget = true, npcName = true, npcTitle = true,
-    buffs = true, debuffs = true,
+    buffs = true, debuffs = true, questMarker = true, questieIcon = true,
 }
-local TOGGLEABLE = {level = true, health = true, healthPercent = true}
+local TOGGLEABLE = {level = true, health = true, healthPercent = true, questMarker = true}
 local LEGACY_GROUPS = {
     castTime = "cast", castTarget = "cast",
     npcName = "name", npcTitle = "name",
 }
 local MIN_OFFSET = -50
 local MAX_OFFSET = 50
+TextSettings.questMarkerSize = {label = "Size (%)", min = 50, max = 200, step = 1}
+TextSettings.questieIconSize = {label = "Size", min = 8, max = 32, step = 1}
 
 local function isValidOffset(value)
     return type(value) == "number" and
@@ -27,6 +29,8 @@ end
 
 function TextSettings:Initialize(database)
     self.database = database
+    self:SetQuestMarkerStyle(database.questMarkerSize, database.questMarkerThick)
+    self:SetQuestieIconSize(database.questieIconSize)
     local hidden = type(database.hiddenText) == "table" and database.hiddenText or {}
     database.hiddenText = {}
     for key in pairs(TOGGLEABLE) do
@@ -46,6 +50,27 @@ function TextSettings:Initialize(database)
         Config.textOffsets[category] = {x = x, y = y}
         database.textOffsets[category] = {x = x, y = y}
     end
+end
+
+function TextSettings:SetQuestieIconSize(size)
+    local setting = self.questieIconSize
+    if type(size) ~= "number" or not (size >= setting.min and size <= setting.max) then
+        size = 12
+    end
+    Config.questieIconSize = math.floor(size + 0.5)
+    self.database.questieIconSize = Config.questieIconSize
+end
+
+function TextSettings:SetQuestMarkerStyle(size, thick)
+    local setting = self.questMarkerSize
+    if type(size) ~= "number" or not (size >= setting.min and size <= setting.max) then
+        size = 100
+    end
+    size = math.floor(size + 0.5)
+    Config.questMarkerSize = size
+    Config.questMarkerThick = thick == true
+    self.database.questMarkerSize = size
+    self.database.questMarkerThick = Config.questMarkerThick
 end
 
 function TextSettings:CanToggle(category)

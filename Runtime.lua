@@ -230,8 +230,10 @@ local function createTargetIndicator(healthBar)
         arrowAnchors.right.x,
         0
     )
+    indicator.glows = {}
     for _, side in ipairs({"TOP", "BOTTOM"}) do
         local glow = indicator:CreateTexture(nil, "ARTWORK")
+        indicator.glows[#indicator.glows + 1] = glow
         glow:SetTexture(Config.targetGlowTexture)
         glow:SetBlendMode("ADD")
         glow:SetVertexColor(unpack(Config.targetGlowColor))
@@ -479,6 +481,11 @@ local function createPlateView(basePlate, isPreview)
     )
 
     view.targetIndicator = createTargetIndicator(view.healthForeground)
+    view.targetHighlight = view.health:CreateTexture(nil, "ARTWORK", nil, 3)
+    view.targetHighlight:SetAllPoints(view.health)
+    view.targetHighlight:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    view.targetHighlight:SetBlendMode("ADD")
+    view.targetHighlight:Hide()
     view.hoverIndicator = createSelectionBorder(
         view.healthForeground,
         Config.hoverBorderThickness
@@ -728,22 +735,27 @@ local function getBuffSizeScale(view)
     return PlateTypes:Value(view, "buffSize", Config.buffSizeLevel or 5) / 5
 end
 
+function Runtime:UpdatePlatePriority(unit, view)
+    local priority = view.isTarget and 2 or self.castingPlates[unit] and 1 or 0
+    local offset = priority * 1000
+    local level = view.normalFrameLevel + offset
+    if view:GetFrameLevel() ~= level then
+        view:SetFrameLevel(level)
+    end
+    local buffLevel = view.normalBuffFrameLevel + offset
+    if view.importantBuffLayer:GetFrameLevel() ~= buffLevel then
+        view.importantBuffLayer:SetFrameLevel(buffLevel)
+    end
+end
+
 function Runtime:SetCastingPlate(unit, view, isCasting)
-    local wasCasting = self.castingPlates[unit] ~= nil
     if isCasting then
         self.castingPlates[unit] = view
     else
         self.castingPlates[unit] = nil
         resetCastTimer(view)
     end
-    if isCasting ~= wasCasting then
-        -- Use a fixed public offset, never a secret-derived cast value.
-        local levelOffset = isCasting and 1000 or 0
-        view:SetFrameLevel(view.normalFrameLevel + levelOffset)
-        view.importantBuffLayer:SetFrameLevel(
-            view.normalBuffFrameLevel + levelOffset
-        )
-    end
+    self:UpdatePlatePriority(unit, view)
     if Config.emphasisEnabled then
         self:UpdatePlateEmphasis(unit, view)
     end
@@ -775,6 +787,9 @@ function Runtime:PreparePlateView(view, unit, basePlate)
     view:SetFrameStrata(frame:GetFrameStrata())
     view.normalFrameLevel = FrameLayout:GetOverlayLevel(frame:GetFrameLevel())
     view:SetFrameLevel(view.normalFrameLevel)
+    view.normalBuffFrameLevel = view.healthForeground:GetFrameLevel() + 10
+    view.importantBuffLayer:SetFrameStrata(view.healthForeground:GetFrameStrata())
+    view.isTarget = false
     view.unit = unit
     view.fixated = nil
     if view.fixateLabel then view.fixateLabel:Hide() end
@@ -1912,7 +1927,83 @@ function Runtime:UpdateFixate(unit, view)
     return changed
 end
 
+function Runtime:SetProfileMarker(view, text, isQuest)
+    local marker = view.profileMarkerText
+    if text and text ~= "" and not marker then
+        marker = view.healthForeground:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        marker.baseFont, marker.baseSize, marker.baseFlags = marker:GetFont()
+        marker.appliedSize, marker.appliedFlags = marker.baseSize, marker.baseFlags
+        view.profileMarkerText = marker
+    end
+    if not marker then return end
+    local offset = isQuest and Config.textOffsets.questMarker
+    local x, y = 4 + (offset and offset.x or 0), 1 + (offset and offset.y or 0)
+    if marker.offsetX ~= x or marker.offsetY ~= y then
+        marker:ClearAllPoints()
+        marker:SetPoint("BOTTOMLEFT", view.healthForeground, "TOPRIGHT", x, y)
+        marker.offsetX, marker.offsetY = x, y
+    end
+    if marker.baseFont and marker.baseSize then
+        local size = isQuest and marker.baseSize * (Config.questMarkerSize or 100) / 100 or marker.baseSize
+        local flags = isQuest and Config.questMarkerThick and "THICKOUTLINE" or marker.baseFlags
+        if marker.appliedSize ~= size or marker.appliedFlags ~= flags then
+            marker:SetFont(marker.baseFont, size, flags)
+            marker.appliedSize, marker.appliedFlags = size, flags
+        end
+    end
+    marker:SetText(text)
+end
+
+function Runtime:UpdateQuestieIcon(unit, view)
+    local api = Questie and Questie.API
+    local texture
+    if Config.showQuestieIcon and view.showHealthBar ~= false and not view.friendlyPlayer
+        and api and api.isReady and api.GetQuestObjectiveIconForUnit then
+        local guid = DisplayText:SafeValue(UnitGUID(unit), nil)
+        if type(guid) == "string" and (guid:match("^Creature%-") or guid:match("^Vehicle%-")) then
+            texture = api.GetQuestObjectiveIconForUnit(guid)
+        end
+    end
+    self:SetQuestieIcon(view, texture)
+end
+
+function Runtime:SetQuestieIcon(view, texture)
+    local icon = view.questieIcon
+    if texture then
+        if not icon then
+            icon = view.healthForeground:CreateTexture(nil, "OVERLAY")
+            view.questieIcon = icon
+        end
+        local offset = Config.textOffsets.questieIcon
+        local x, y = offset.x - 3, offset.y
+        local size = Config.questieIconSize
+        if icon.offsetX ~= x or icon.offsetY ~= y then
+            icon:ClearAllPoints()
+            icon:SetPoint("RIGHT", view.healthForeground, "LEFT", x, y)
+            icon.offsetX, icon.offsetY = x, y
+        end
+        if icon.size ~= size then
+            icon:SetSize(size, size)
+            icon.size = size
+        end
+        if icon.texturePath ~= texture then
+            icon:SetTexture(texture)
+            icon.texturePath = texture
+        end
+        icon:Show()
+    elseif icon then
+        icon:Hide()
+    end
+end
+
+function Runtime:RefreshQuestieIcons()
+    for unit, view in pairs(self.activePlates) do
+        self:UpdateQuestieIcon(unit, view)
+    end
+end
+
 function Runtime:UpdateProfileDetails(unit, view, identity)
+    self:UpdateQuestieIcon(unit, view)
     local npc = identity.profileNpcId
     local thresholds = not view.nameOnlyNpc and not view.friendlyPlayer and
         Config.highlightImportantCasts and namespace.healthMarkers[npc]
@@ -1939,18 +2030,13 @@ function Runtime:UpdateProfileDetails(unit, view, identity)
     end
     local custom = Rules.npcs[npc] and Rules.npcs[npc].color or namespace.npcColors[npc]
     local threat = custom and DisplayText:SafeValue(UnitThreatSituation("player", unit), nil)
-    local markerText = self:IsQuestUnitOutOfCombat(unit) and "!" or threat and threat >= 2 and "*" or ""
+    local showQuest = TextSettings:IsShown("questMarker") and self:IsQuestUnitOutOfCombat(unit)
+    local markerText = showQuest and "!" or threat and threat >= 2 and "*" or ""
     local priority = namespace.unitRules[npc] or namespace.unitRules[identity.profileName]
     if markerText == "" and Config.highlightImportantCasts and priority then markerText = "*" end
     local target = Config.highlightImportantCasts and namespace.fixateTargets[npc]
         and DisplayText:SafeValue(UnitName(unit .. "target"), nil)
-    if target then markerText = target end
-    if markerText ~= "" and not view.profileMarkerText then
-        local marker = view.healthForeground:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        marker:SetPoint("BOTTOMLEFT", view.healthForeground, "TOPRIGHT", 4, 1)
-        view.profileMarkerText = marker
-    end
-    if view.profileMarkerText then view.profileMarkerText:SetText(markerText) end
+    self:SetProfileMarker(view, target or markerText, showQuest and not target)
 end
 
 function Runtime:UpdateProfilePower(unit, view)
@@ -2977,9 +3063,13 @@ function Runtime:ApplyHealthCornerRadius(view, height)
             view.healthBackgroundMask = mask
         end
         mask:SetTexture(roundedHealth, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-        if not previousTexture then background:AddMaskTexture(mask) end
+        if not previousTexture then
+            background:AddMaskTexture(mask)
+            view.targetHighlight:AddMaskTexture(mask)
+        end
     else
         background:RemoveMaskTexture(view.healthBackgroundMask)
+        view.targetHighlight:RemoveMaskTexture(view.healthBackgroundMask)
     end
     view.health:GetStatusBarTexture():SetTexture(roundedHealth or Config.healthTexture)
     view.absorbBar:GetStatusBarTexture():SetTexture(texture and ROUNDED_HEALTH_MEDIA .. "absorb_gradient" .. texture or Config.absorbTexture)
@@ -3015,19 +3105,17 @@ function Runtime:ApplyTargetHealthHeight(view, isTarget)
     )
     self:ApplyHealthCornerRadius(view, height)
 
-    if view.healthSectionHeight == height and view.targetArrowSpacing == Config.targetArrowSpacing then
+    local platerArrows = TargetIndicator:UsesPlaterArrowLayout()
+    if view.healthSectionHeight == height and view.targetArrowSpacing == Config.targetArrowSpacing
+        and view.platerArrows == platerArrows then
         return
     end
 
     local healthHeight = height - Config.healthInset * 2
     local absorbHeight = height - Config.absorbInset * 2
-    local regularArrowLayout = TargetIndicator:GetArrowLayout(
-        baseHeight,
-        Config.targetArrowScale,
-        Config.targetArrowX,
-        Config.targetArrowWidth,
-        Config.targetArrowHeightScale
-    )
+    local arrowLayout = platerArrows and TargetIndicator:GetPlaterArrowLayout(healthHeight)
+        or TargetIndicator:GetArrowLayout(baseHeight, Config.targetArrowScale,
+            Config.targetArrowX, Config.targetArrowWidth, Config.targetArrowHeightScale)
 
     view:SetHeight(height + PlateTypes:Value(view, "castHeight", Config.castHeight))
     view.emptyBar:SetHeight(height)
@@ -3035,16 +3123,22 @@ function Runtime:ApplyTargetHealthHeight(view, isTarget)
     view.absorbBar:SetHeight(absorbHeight)
     view.healthForeground:SetHeight(height)
     view.healthMarker:SetHeight(healthHeight)
-    local anchors = TargetIndicator:GetArrowAnchors(regularArrowLayout.offset + Config.targetArrowSpacing)
+    local anchors = TargetIndicator:GetArrowAnchors(arrowLayout.offset
+        + (platerArrows and 0 or Config.targetArrowSpacing))
     for _, side in ipairs({"left", "right"}) do
         local arrow = view.targetIndicator[side .. "Arrow"]
         local anchor = anchors[side]
         arrow:ClearAllPoints()
-        arrow:SetPoint(anchor.point, view.healthForeground, anchor.relativePoint, anchor.x, 0)
-        arrow:SetHeight(regularArrowLayout.height)
+        if platerArrows then
+            arrow:SetPoint(anchor.relativePoint, view.health, anchor.relativePoint, anchor.x, 0)
+        else
+            arrow:SetPoint(anchor.point, view.healthForeground, anchor.relativePoint, anchor.x, 0)
+        end
+        arrow:SetSize(arrowLayout.width, arrowLayout.height)
     end
     view.healthSectionHeight = height
     view.targetArrowSpacing = Config.targetArrowSpacing
+    view.platerArrows = platerArrows
 end
 
 function Runtime:ResizePlate(unit, view)
@@ -3242,8 +3336,14 @@ function Runtime:ApplyTextPosition(view, category)
 end
 
 function Runtime:ApplyTextPositions(category)
-    for _, view in pairs(self.activePlates) do
-        self:ApplyTextPosition(view, category)
+    for unit, view in pairs(self.activePlates) do
+        if category == "questMarker" then
+            self:UpdateProfileDetails(unit, view, view.identity)
+        elseif category == "questieIcon" then
+            self:UpdateQuestieIcon(unit, view)
+        else
+            self:ApplyTextPosition(view, category)
+        end
     end
 end
 
@@ -3555,22 +3655,10 @@ function Runtime:UpdatePlateEmphasis(unit, view, isTarget)
     view.emphasisApplied = true
 end
 
-function Runtime:UpdateSelectionIndicator(plateUnit, view)
-    local isTarget = DisplayText:SafeValue(
-        UnitIsUnit(plateUnit, "target"),
-        false
-    )
-    local isFocus = DisplayText:SafeValue(
-        UnitIsUnit(plateUnit, "focus"),
-        false
-    )
+function Runtime:ApplySelectionVisuals(view, isTarget, isFocus)
     local focusStyle = Appearance:GetFocusStyle(isFocus, isTarget)
     local showBar = view.showHealthBar ~= false
     local showTargetScratch = TargetIndicator:ShouldShowScratch(
-        isTarget,
-        Config.targetStyle
-    )
-    local showTargetArrows = TargetIndicator:ShouldShowArrows(
         isTarget,
         Config.targetStyle
     )
@@ -3578,9 +3666,7 @@ function Runtime:UpdateSelectionIndicator(plateUnit, view)
         TargetIndicator:GetScratchColorKey(showTargetScratch)
     ]
 
-    self:ApplyTargetHealthHeight(view, isTarget)
     view:SetAlpha(focusStyle.alpha)
-    self:UpdatePlateEmphasis(plateUnit, view, isTarget)
     view.focusOverlay:SetVertexColor(
         scratchColor[1],
         scratchColor[2],
@@ -3596,20 +3682,20 @@ function Runtime:UpdateSelectionIndicator(plateUnit, view)
     view.health:GetStatusBarTexture():SetDesaturated(
         focusStyle.desaturated
     )
-    view.targetIndicator:SetShown(
-        showBar and TargetIndicator:ShouldShow(isTarget)
-    )
-    view.targetIndicator.leftArrow:SetShown(showTargetArrows)
-    view.targetIndicator.rightArrow:SetShown(showTargetArrows)
-    local arrowTexture = TargetIndicator:GetArrowTexture(Config.targetStyle)
-    view.targetIndicator.leftArrow:SetTexture(arrowTexture)
-    view.targetIndicator.rightArrow:SetTexture(arrowTexture)
-    view.targetIndicator.corners:SetShown(
-        TargetIndicator:ShouldShowCorners(isTarget, Config.targetStyle)
-    )
+    TargetIndicator:Apply(view, isTarget)
     view.healthMarker:SetShown(
         showBar and FrameLayout:ShouldShowHealthMarker(isTarget)
     )
+end
+
+function Runtime:UpdateSelectionIndicator(plateUnit, view)
+    local isTarget = DisplayText:SafeValue(UnitIsUnit(plateUnit, "target"), false)
+    local isFocus = DisplayText:SafeValue(UnitIsUnit(plateUnit, "focus"), false)
+    view.isTarget = isTarget
+    self:UpdatePlatePriority(plateUnit, view)
+    self:ApplyTargetHealthHeight(view, isTarget)
+    self:ApplySelectionVisuals(view, isTarget, isFocus)
+    self:UpdatePlateEmphasis(plateUnit, view, isTarget)
 end
 
 function Runtime:UpdateSelectionIndicators()
@@ -3655,6 +3741,7 @@ function Runtime:RemovePlate(unit)
     self.activePlates[unit] = nil
     view.unit = nil
     view.plateGUID = nil
+    view.isTarget = false
     view:Hide()
     self:SetBlizzardFrameHidden(view, false)
     self:RefreshUpdateDriver()
@@ -4101,6 +4188,15 @@ function Runtime:CreateAuraTimeFormatter(createFormatter)
 end
 
 function Runtime:Enable()
+    local questieAPI = Questie and Questie.API
+    if questieAPI and not self.questieCallbacksRegistered then
+        self.questieCallbacksRegistered = true
+        local function refresh()
+            if Config.showQuestieIcon then self:RefreshQuestieIcons() end
+        end
+        if questieAPI.RegisterOnReady then questieAPI.RegisterOnReady(refresh) end
+        if questieAPI.RegisterForQuestUpdates then questieAPI.RegisterForQuestUpdates(refresh) end
+    end
     if self.frame then
         return
     end

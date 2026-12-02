@@ -66,8 +66,27 @@ function TargetIndicator:GetScratchColorKey(showTargetScratch)
     return "focusOverlay"
 end
 
-function TargetIndicator:ShouldShow(isTarget)
-    return isTarget == true
+function TargetIndicator:Apply(view, isTarget)
+    local config = namespace.Config
+    local indicator = view.targetIndicator
+    local show = isTarget == true and view.showHealthBar ~= false
+    indicator:SetShown(show)
+    view.targetHighlight:SetAlpha(config.targetHighlightPercent / 100)
+    view.targetHighlight:SetShown(show and config.targetHighlightEnabled)
+
+    local showGlow = show and not view.friendlyNpc and not view.friendlyPlayer
+    for _, glow in ipairs(indicator.glows) do
+        glow:SetShown(showGlow)
+    end
+
+    local style = config.targetStyle
+    local showArrows = self:ShouldShowArrows(show, style)
+    local texture = self:GetArrowTexture(style)
+    indicator.leftArrow:SetTexture(texture)
+    indicator.rightArrow:SetTexture(texture)
+    indicator.leftArrow:SetShown(showArrows)
+    indicator.rightArrow:SetShown(showArrows)
+    indicator.corners:SetShown(self:ShouldShowCorners(show, style))
 end
 
 function TargetIndicator:GetHoverRefreshInterval()
@@ -106,6 +125,19 @@ function TargetIndicator:GetArrowAnchors(offset)
             relativePoint = "RIGHT",
             x = offset,
         },
+    }
+end
+
+function TargetIndicator:UsesPlaterArrowLayout()
+    local config = namespace.Config
+    return config.platerDoubleArrows and config.targetStyle == "arrows"
+end
+
+function TargetIndicator:GetPlaterArrowLayout(healthHeight)
+    return {
+        width = 2 * healthHeight,
+        height = 1.6 * healthHeight,
+        offset = 2.8 * healthHeight,
     }
 end
 

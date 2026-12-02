@@ -21,8 +21,8 @@ function Appearance:GetFocusStyle(isFocus, isTarget)
     if isFocus and not isTarget then
         return {
             alpha = 1,
-            overlayAlpha = 1,
-            borderColorKey = "focus",
+            overlayAlpha = namespace.Config.darkFocusEnabled and 1 or 0,
+            borderColorKey = namespace.Config.focusBorderEnabled and "focus" or "border",
             desaturated = false,
         }
     end

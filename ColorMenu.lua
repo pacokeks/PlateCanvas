@@ -84,7 +84,7 @@ function ColorMenu:OpenPicker(key)
     local red, green, blue, alpha = unpack(original)
     local modern = picker.SetupColorPickerAndShow ~= nil
     local inverted = not modern or (WOW_PROJECT_ID ~= WOW_PROJECT_MAINLINE and
-        WOW_PROJECT_ID ~= WOW_PROJECT_CAMELOT)
+        namespace.Compatibility:GetCurrentFlavor() ~= "forever")
     local function apply()
         local r, g, b = picker:GetColorRGB()
         local opacity

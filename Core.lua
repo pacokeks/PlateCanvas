@@ -131,6 +131,36 @@ function Core:ToggleEmphasis()
     namespace.Menu:Refresh()
 end
 
+function Core:ToggleTargetHighlight()
+    self:ToggleSelectionOption("targetHighlightEnabled")
+end
+
+local function normalizeTargetHighlightPercent(value)
+    if type(value) == "number" and value >= 0 and value <= 100 then
+        return math.floor(value + 0.5)
+    end
+    return namespace.Profiles.Standard.targetHighlightPercent
+end
+
+function Core:SetTargetHighlightPercent(value)
+    local percent = normalizeTargetHighlightPercent(value)
+    Config.targetHighlightPercent = percent
+    self.database.targetHighlightPercent = percent
+    if Config.nameplateMode == "custom" then
+        self.runtime:UpdateSelectionIndicators()
+    end
+    namespace.Menu:Refresh()
+end
+
+function Core:ToggleSelectionOption(key)
+    Config[key] = not Config[key]
+    self.database[key] = Config[key]
+    if Config.nameplateMode == "custom" then
+        self.runtime:UpdateSelectionIndicators()
+    end
+    namespace.Menu:Refresh()
+end
+
 function Core:InitializeBuffSize()
     local level = tonumber(self.database.buffSize)
     if not level or level ~= math.floor(level) or level < 1 or level > 10 then
@@ -229,6 +259,25 @@ function Core:SetTextOffset(category, axis, value)
     self.runtime:ApplyTextPositions(category)
     namespace.Menu:Refresh()
     return true
+end
+
+function Core:SetQuestMarkerStyle(size, thick)
+    namespace.TextSettings:SetQuestMarkerStyle(size, thick)
+    self.runtime:ApplyTextPositions("questMarker")
+    namespace.Menu:Refresh()
+end
+
+function Core:SetQuestieIconShown(shown)
+    Config.showQuestieIcon = shown
+    self.database.showQuestieIcon = shown
+    self.runtime:RefreshQuestieIcons()
+    namespace.Menu:Refresh()
+end
+
+function Core:SetQuestieIconSize(size)
+    namespace.TextSettings:SetQuestieIconSize(size)
+    self.runtime:RefreshQuestieIcons()
+    namespace.Menu:Refresh()
 end
 
 function Core:SetNameAlignment(value)
@@ -367,6 +416,12 @@ if CreateFrame then
         Core:SetRuntime(Config.nameplateMode == "blizzard" and
             namespace.BlizzardRuntime or namespace.Runtime)
         Config.emphasisEnabled = Core.database.emphasisEnabled == true
+        Config.targetHighlightEnabled = Core.database.targetHighlightEnabled ~= false
+        Config.targetHighlightPercent = normalizeTargetHighlightPercent(Core.database.targetHighlightPercent)
+        Config.platerDoubleArrows = Core.database.platerDoubleArrows == true
+        Config.darkFocusEnabled = Core.database.darkFocusEnabled ~= false
+        Config.showQuestieIcon = Core.database.showQuestieIcon == true
+        Config.focusBorderEnabled = Core.database.focusBorderEnabled ~= false
         Config.showFactionBadge = Core.database.showFactionBadge == true
         Config.firstNameOnly = Core.database.firstNameOnly == true
         Config.classificationMarkerStyle =

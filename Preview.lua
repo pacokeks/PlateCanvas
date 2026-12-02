@@ -4,7 +4,6 @@ local Config = namespace.Config
 local Runtime = namespace.Runtime
 local FrameLayout = namespace.FrameLayout
 local AuraDisplay = namespace.AuraDisplay
-local TargetIndicator = namespace.TargetIndicator
 local PlateTypes = namespace.PlateTypes
 local TYPE_COLORS = {enemyNpc = "safe", enemyPlayer = "safe", neutralEnemy = "neutral",
     caster = "caster", elite = "safe", rare = "miniboss", boss = "boss", friendlyPlayer = "friendlyPlayer",
@@ -42,6 +41,10 @@ function Preview:Create(parent)
     frame:SetBackdropColor(0.06, 0.045, 0.03, 1)
     self.title = namespace.Menu:CreateText(frame, "PREVIEW", 22, -24,
         "GameFontNormalSmall", {1, 0.82, 0.36, 1})
+    self.focusCheckbox = namespace.Menu:CreateCheckbox(frame, "Fokus", 397, -18, function(control)
+        self.showFocus = not not control:GetChecked()
+        self:Refresh()
+    end)
     self.frame = frame
     frame:SetScript("OnShow", function()
         self.castElapsed = 0
@@ -181,7 +184,7 @@ function Preview:RefreshDimensions()
     Runtime:ApplyAuraPositions(view)
     Runtime:ApplyTypeBackground(view)
     view.healthSectionHeight = nil
-    Runtime:ApplyTargetHealthHeight(view, true)
+    Runtime:ApplyTargetHealthHeight(view, not self.showFocus)
 end
 
 function Preview:RefreshFonts()
@@ -197,21 +200,7 @@ function Preview:RefreshFonts()
 end
 
 function Preview:RefreshTarget()
-    local view = self.view
-    local scratched = Config.targetStyle == "scratched"
-    view.targetIndicator:SetShown(not view.nameOnlyNpc)
-    for _, side in ipairs({"left", "right"}) do
-        local arrow = view.targetIndicator[side .. "Arrow"]
-        arrow:SetTexture(TargetIndicator:GetArrowTexture(Config.targetStyle))
-        arrow:SetShown(TargetIndicator:ShouldShowArrows(true, Config.targetStyle))
-    end
-    view.targetIndicator.corners:SetShown(
-        TargetIndicator:ShouldShowCorners(true, Config.targetStyle)
-    )
-    local color = Config.colors.targetScratchOverlay
-    view.focusOverlay:SetVertexColor(color[1], color[2], color[3], color[4])
-    view.focusOverlay:SetAlpha(not view.nameOnlyNpc and scratched and 1 or 0)
-    view.healthMarker:SetShown(not view.nameOnlyNpc)
+    Runtime:ApplySelectionVisuals(self.view, not self.showFocus, self.showFocus)
 end
 
 function Preview:RefreshAuras()
@@ -261,6 +250,9 @@ function Preview:Refresh()
         self.view:Show()
     end
     local custom = mode == "custom"
+    self.focusCheckbox.label:SetShown(custom)
+    self.focusCheckbox:SetShown(custom)
+    self.focusCheckbox:Refresh(self.showFocus == true)
     self.title:SetText(custom and "PREVIEW: CUSTOM" or "PREVIEW: BLIZZARD")
     if custom and (self.colorCategory ~= "totem" or self.plateType) then
         self.frame:SetScript("OnUpdate", function(_, elapsed)
@@ -316,6 +308,12 @@ function Preview:Refresh()
     namespace.FactionBadge:Apply(view.factionBadge, view.name,
         Config.nameFontSize, not summonName, "Alliance")
     self:RefreshTarget()
+    local showQuest = namespace.Menu.textCategory == "questMarker" and view.showHealthBar
+        and not view.friendlyPlayer and namespace.TextSettings:IsShown("questMarker")
+    Runtime:SetProfileMarker(view, showQuest and "!" or nil, showQuest)
+    local showQuestie = namespace.Menu.textCategory == "questieIcon" and view.showHealthBar
+        and not view.friendlyPlayer and Config.showQuestieIcon and Questie
+    Runtime:SetQuestieIcon(view, showQuestie and "Interface\\AddOns\\Questie\\Icons\\loot.blp" or nil)
     self:RefreshAuras()
     self:AdvanceCast(0)
 end
