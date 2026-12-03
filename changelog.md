@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.3
+
+This release documents improvements already available in PlateCanvas 1.0.2.
+
+- **Refactor:** Split the nameplate renderer and settings UI into smaller modules to make the addon easier to maintain.
+- **Lua fixes:** Fixed errors that could occur when settings tried to refresh custom nameplate features while Blizzard nameplate mode was active.
+- **Startup:** PlateCanvas creates the settings window when you first open it, reducing the UI work done at startup.
+- **Quest indicators:** Under **Position → Quest Marker**, you can show, move, resize, or thicken the outline of the `!` marker. With Questie installed, **Position → Questie Loot Icon** lets you enable, move, and resize the loot icon beside custom nameplates.
+- **Movable settings:** Drag the settings window by its title bar to reposition it.
+
 ## 1.0.2
 
 ### Target and Focus
