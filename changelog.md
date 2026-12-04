@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.4
+- **Nameplate colors:** Caster mobs now have dark blue nameplates, making them easier to distinguish from already-pulled mobs you have aggro on as a tank.
+
 ## 1.0.3
 
 This release documents improvements already available in PlateCanvas 1.0.2.
