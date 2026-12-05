@@ -160,6 +160,35 @@ function Menu:CreateSharedPlateControls(bars, text)
         namespace.TextSettings.questMarkerSize, -373, function(value)
             self.core:SetQuestMarkerStyle(value, Config.questMarkerThick)
         end)
+    local threatControls = CreateFrame("Frame", nil, self.textPanel)
+    threatControls:SetAllPoints(self.textPanel)
+    threatControls:Hide()
+    self.threatTextControls = threatControls
+    local function setThreatStyle(size, outline, colored)
+        if colored == nil then colored = Config.threatTextColored end
+        self.core:SetThreatTextStyle(size or Config.threatTextSize, outline or Config.threatTextOutline, colored)
+    end
+    self.controls.threatPercent = self:CreateCheckbox(threatControls, "Show Threat %",
+        22, -322, function(control)
+            self.core:SetTextShown("threatPercent", not not control:GetChecked())
+            self:Refresh()
+        end)
+    self.controls.threatTextColored = self:CreateCheckbox(threatControls, "Threat color (off = white)",
+        194, -322, function(control)
+            setThreatStyle(nil, nil, not not control:GetChecked())
+        end)
+    self.controls.threatTextOutline = self:CreateCheckbox(threatControls, "Outline",
+        22, -348, function(control)
+            setThreatStyle(nil, control:GetChecked() and 1 or 0)
+        end)
+    self.controls.threatTextThick = self:CreateCheckbox(threatControls, "Thicker Outline",
+        194, -348, function(control)
+            setThreatStyle(nil, control:GetChecked() and 2 or 1)
+        end)
+    self.controls.threatTextSize = self:CreateSlider(threatControls,
+        namespace.TextSettings.threatTextSize, -380, function(value)
+            setThreatStyle(value)
+        end)
     local questieControls = CreateFrame("Frame", nil, self.textPanel)
     questieControls:SetAllPoints(self.textPanel)
     questieControls:Hide()

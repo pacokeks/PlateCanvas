@@ -268,6 +268,19 @@ function Core:SetQuestMarkerStyle(size, thick)
     namespace.Menu:Refresh()
 end
 
+function Core:SetThreatTextStyle(size, outline, colored)
+    namespace.TextSettings:SetThreatTextStyle(size, outline, colored)
+    self.runtime:ApplyTextPositions("threatPercent")
+    namespace.Menu:Refresh()
+end
+
+function Core:SetThreatColorSteps(enabled)
+    Config.threatColorSteps = enabled
+    self.database.threatColorSteps = enabled
+    self.runtime:ApplyColors()
+    namespace.ColorMenu:Refresh()
+end
+
 function Core:SetQuestieIconShown(shown)
     Config.showQuestieIcon = shown
     self.database.showQuestieIcon = shown
@@ -422,6 +435,7 @@ if CreateFrame then
         Config.platerDoubleArrows = Core.database.platerDoubleArrows == true
         Config.darkFocusEnabled = Core.database.darkFocusEnabled ~= false
         Config.showQuestieIcon = Core.database.showQuestieIcon == true
+        Config.threatColorSteps = Core.database.threatColorSteps ~= false
         Config.focusBorderEnabled = Core.database.focusBorderEnabled ~= false
         Config.showFactionBadge = Core.database.showFactionBadge == true
         Config.firstNameOnly = Core.database.firstNameOnly == true

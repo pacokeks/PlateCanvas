@@ -6,8 +6,9 @@ local CATEGORIES = {
     name = true, level = true, health = true, healthPercent = true, cast = true,
     castTime = true, castTarget = true, npcName = true, npcTitle = true,
     buffs = true, debuffs = true, questMarker = true, questieIcon = true,
+    threatPercent = true,
 }
-local TOGGLEABLE = {level = true, health = true, healthPercent = true, questMarker = true}
+local TOGGLEABLE = {level = true, health = true, healthPercent = true, questMarker = true, threatPercent = true}
 local LEGACY_GROUPS = {
     castTime = "cast", castTarget = "cast",
     npcName = "name", npcTitle = "name",
@@ -16,6 +17,8 @@ local MIN_OFFSET = -50
 local MAX_OFFSET = 50
 TextSettings.questMarkerSize = {label = "Size (%)", min = 50, max = 200, step = 1}
 TextSettings.questieIconSize = {label = "Size", min = 8, max = 32, step = 1}
+TextSettings.threatTextSize = {label = "Size", min = 6, max = 30, step = 1}
+TextSettings.threatTextOutline = {label = "Outline (none / normal / thick)", min = 0, max = 2, step = 1}
 
 local function isValidOffset(value)
     return type(value) == "number" and
@@ -31,6 +34,7 @@ function TextSettings:Initialize(database)
     self.database = database
     self:SetQuestMarkerStyle(database.questMarkerSize, database.questMarkerThick)
     self:SetQuestieIconSize(database.questieIconSize)
+    self:SetThreatTextStyle(database.threatTextSize, database.threatTextOutline, database.threatTextColored)
     local hidden = type(database.hiddenText) == "table" and database.hiddenText or {}
     database.hiddenText = {}
     for key in pairs(TOGGLEABLE) do
@@ -71,6 +75,20 @@ function TextSettings:SetQuestMarkerStyle(size, thick)
     Config.questMarkerThick = thick == true
     self.database.questMarkerSize = size
     self.database.questMarkerThick = Config.questMarkerThick
+end
+
+local function inRange(value, setting, default)
+    if type(value) ~= "number" or not (value >= setting.min and value <= setting.max) then return default end
+    return math.floor(value + 0.5)
+end
+
+function TextSettings:SetThreatTextStyle(size, outline, colored)
+    Config.threatTextSize = inRange(size, self.threatTextSize, 10)
+    Config.threatTextOutline = inRange(outline, self.threatTextOutline, 1)
+    Config.threatTextColored = colored ~= false
+    self.database.threatTextSize = Config.threatTextSize
+    self.database.threatTextOutline = Config.threatTextOutline
+    self.database.threatTextColored = Config.threatTextColored
 end
 
 function TextSettings:CanToggle(category)

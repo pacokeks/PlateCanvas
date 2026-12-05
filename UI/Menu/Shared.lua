@@ -35,6 +35,7 @@ local TEXT_CATEGORIES = {
     {key = "debuffs", label = "Debuffs"},
     {key = "questMarker", label = "Quest Marker"},
     {key = "questieIcon", label = "Questie Loot Icon"},
+    {key = "threatPercent", label = "Threat percent"},
 }
 local TARGET_STYLES = {
     {key = "arrows", label = "Arrows"},

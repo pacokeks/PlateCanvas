@@ -14,6 +14,7 @@ function ColorMenu:Refresh()
         local color = Config.colors[key]
         row.color:SetColorTexture(color[1], color[2], color[3], color[4])
     end
+    self.threatSteps:Refresh(Config.threatColorSteps)
 end
 
 function ColorMenu:CreateColorRow(parent, option, y)
@@ -148,6 +149,9 @@ function ColorMenu:CreateWindow(host)
     menu:CreateSection(self.unitPage, "UNIT COLORS", -54)
     menu:CreateSection(self.unitPage, "NPC TEXT", -296)
     menu:CreateSection(self.unitPage, "THREAT", -394)
+    self.threatSteps = menu:CreateCheckbox(self.unitPage, "Color steps by threat %", 194, -390, function(control)
+        namespace.Core:SetThreatColorSteps(not not control:GetChecked())
+    end)
     menu:CreateSection(self.castPage, "CAST BAR COLORS & OPACITY", -54)
 
     local nextRow = {enemy = -78, npc = -320, threat = -418, cast = -78}

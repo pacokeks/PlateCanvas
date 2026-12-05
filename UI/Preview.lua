@@ -311,6 +311,9 @@ function Preview:Refresh()
     local showQuest = namespace.Menu.textCategory == "questMarker" and view.showHealthBar
         and not view.friendlyPlayer and namespace.TextSettings:IsShown("questMarker")
     Runtime:SetProfileMarker(view, showQuest and "!" or nil, showQuest)
+    local showThreat = namespace.Menu.textCategory == "threatPercent"
+    view.threatState, view.threatPercent = showThreat and "dpsPulling" or nil, showThreat and 85 or nil
+    Runtime:UpdateThreatText(view)
     local showQuestie = namespace.Menu.textCategory == "questieIcon" and view.showHealthBar
         and not view.friendlyPlayer and Config.showQuestieIcon and Questie
     Runtime:SetQuestieIcon(view, showQuestie and "Interface\\AddOns\\Questie\\Icons\\loot.blp" or nil)

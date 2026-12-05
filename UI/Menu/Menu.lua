@@ -141,6 +141,17 @@ function Menu:RefreshSharedPlateControls()
         size:SetValue(Config.questMarkerSize)
         size.valueText:SetText(self:FormatDefaultValue(Config.questMarkerSize, 100))
     end
+    local showThreatControls = self.textCategory == "threatPercent"
+    self.threatTextControls:SetShown(showThreatControls)
+    if showThreatControls then
+        self.controls.threatPercent:Refresh(namespace.TextSettings:IsShown("threatPercent"))
+        self.controls.threatTextColored:Refresh(Config.threatTextColored)
+        self.controls.threatTextOutline:Refresh(Config.threatTextOutline >= 1)
+        self.controls.threatTextThick:Refresh(Config.threatTextOutline == 2)
+        local size = self.controls.threatTextSize
+        size:SetValue(Config.threatTextSize)
+        size.valueText:SetText(self:FormatDefaultValue(Config.threatTextSize, 10))
+    end
     local showQuestieControls = self.textCategory == "questieIcon"
     self.questieIconControls:SetShown(showQuestieControls)
     if showQuestieControls then

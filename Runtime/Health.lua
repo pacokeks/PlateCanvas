@@ -152,10 +152,93 @@ function Runtime:UpdateProfilePower(unit, view)
     bar:Show()
 end
 
+-- Each threat state fades toward the state it turns into as the threat percentage rises.
+local THREAT_STEP_TARGET = {dpsSafe = "aggro", dpsPulling = "aggro", lost = "secure"}
+local THREAT_OUTLINES = {[0] = "", "OUTLINE", "THICKOUTLINE"}
+-- Step points: threat percent -> share of the way toward the target state's color.
+local THREAT_STEPS = {{0, 0}, {70, 0.25}, {80, 0.5}, {90, 0.75}}
+local threatCurves = {}
+
+local function mixColor(from, to, share)
+    local channels = {}
+    for index = 1, 4 do
+        local a, b = from[index] or 1, to[index] or 1
+        channels[index] = a + (b - a) * share
+    end
+    return channels
+end
+Runtime.MixThreatColor = mixColor
+
+function Runtime:ClearThreatColorCache()
+    wipe(threatCurves)
+end
+
+-- Returns percent, isSecret. A secret percent may only be handed to the engine
+-- (FontString, curves): no comparisons or boolean tests on it.
+function Runtime:GetThreatPercent(unit)
+    if not UnitDetailedThreatSituation then return nil, false end
+    local _, _, percent = UnitDetailedThreatSituation("player", unit)
+    if issecretvalue and issecretvalue(percent) then return percent, true end
+    return type(percent) == "number" and percent or nil, false
+end
+
+-- Blizzard's step ColorCurve turns the (possibly secret) percent into a color inside
+-- the engine, so the steps work without ever comparing the percent in Lua.
+function Runtime:GetThreatColor(state, percent, hasPercent)
+    local base = Config.colors[state]
+    local target = Config.threatColorSteps and hasPercent and Config.colors[THREAT_STEP_TARGET[state]]
+    if not base or not target or not (C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor) then
+        return base
+    end
+    local curve = threatCurves[state]
+    if not curve then
+        curve = C_CurveUtil.CreateColorCurve()
+        curve:SetType(Enum.LuaCurveType.Step)
+        for _, step in ipairs(THREAT_STEPS) do
+            curve:AddPoint(step[1], CreateColor(unpack(mixColor(base, target, step[2]))))
+        end
+        threatCurves[state] = curve
+    end
+    local ok, color = pcall(curve.Evaluate, curve, percent)
+    if not ok or not color then return base end
+    return {color:GetRGBA()}
+end
+
+function Runtime:UpdateThreatText(view)
+    local text = view.threatText
+    local percent = view.threatPercent
+    local hasPercent = view.threatPercentSecret or percent ~= nil
+    local shown = hasPercent and view.showHealthBar ~= false and not view.friendlyPlayer
+        and not view.friendlyNpc and TextSettings:IsShown("threatPercent")
+    if not shown then
+        if text then text:Hide() end
+        return
+    end
+    if not text then
+        text = view.healthForeground:CreateFontString(nil, "OVERLAY")
+        text:SetShadowColor(0, 0, 0, 0)
+        view.threatText = text
+    end
+    local offset = Config.textOffsets.threatPercent
+    text:ClearAllPoints()
+    text:SetPoint("LEFT", view.healthForeground, "LEFT", 3 + offset.x, offset.y)
+    text:SetFont(Config.healthFont, Config.threatTextSize, THREAT_OUTLINES[Config.threatTextOutline])
+    local color = Config.threatTextColored and view.threatState and
+        self:GetThreatColor(view.threatState, percent, true)
+    if color then
+        text:SetTextColor(color[1], color[2], color[3], 1)
+    else
+        text:SetTextColor(1, 1, 1, 1)
+    end
+    text:SetFormattedText("%d%%", percent)
+    text:Show()
+end
+
 function Runtime:GetHealthColor(unit, identity)
     local view = self.activePlates[unit]
     local style = view and PlateTypes:Get(view)
     if view and (view.friendlyNpc or view.friendlyPlayer) then
+        view.threatState, view.threatPercent, view.threatPercentSecret = nil, nil, nil
         return style and style.health or Config.colors.friendly
     end
     local rawThreat = UnitThreatSituation and UnitThreatSituation("player", unit)
@@ -167,6 +250,11 @@ function Runtime:GetHealthColor(unit, identity)
     if not isPlayer and not (issecretvalue and issecretvalue(rawThreat)) then
         threatState = self:GetCurrentThreatState(unit, threatStatus)
     end
+    local threatPercent, threatSecret
+    if threatState ~= "safe" then threatPercent, threatSecret = self:GetThreatPercent(unit) end
+    if view then
+        view.threatState, view.threatPercent, view.threatPercentSecret = threatState, threatPercent, threatSecret
+    end
     local isTapDenied = false
     if UnitIsTapDenied then
         isTapDenied = DisplayText:SafeValue(UnitIsTapDenied(unit), false)
@@ -177,7 +265,7 @@ function Runtime:GetHealthColor(unit, identity)
     identity = identity or self:BuildPlateIdentity(unit)
     if not isTapDenied and identity.unitCategory ~= "totem" and
         identity.unitCategory ~= "minion" and threatState ~= "safe" then
-        return Config.colors[threatState]
+        return self:GetThreatColor(threatState, threatPercent, threatSecret or threatPercent ~= nil)
     end
     local npcRule = Rules.npcs[identity.profileNpcId]
     local profileColor = npcRule and npcRule.color or namespace.npcColors[identity.profileNpcId]
@@ -228,6 +316,7 @@ function Runtime:UpdateHealth(unit, shouldUpdateAppearance, shouldUpdateAbsorb)
         if view.showHealthBar ~= false then
             setStatusBarColor(view.health, self:GetHealthColor(unit, identity))
         end
+        self:UpdateThreatText(view)
         self:UpdateProfileDetails(unit, view, identity)
     end
     if view.showHealthBar == false then return end

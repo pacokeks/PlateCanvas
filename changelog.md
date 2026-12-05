@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.5
+- **Threat color steps:** Threat colors now fade in three steps (at 70 / 80 / 90 % threat) toward the next threat state instead of switching all at once. This also works with the client's protected (secret) threat values, using Blizzard's color curves. As DPS the bar shifts toward the aggro color, as a tank who lost threat it shifts back toward the secure color. Toggle under Colors → Threat → "Color steps by threat %" (on by default).
+- **Threat percent text:** New text element "Threat percent" shows your threat on enemy nameplates. Size and position are adjustable. It uses the threat color by default and can be switched to white, with no, normal, or thick outline. The colored number follows the same threat color steps as the bar.
+- **Fix:** The threat percent now shows on real nameplates, not only in the settings preview. The client hands out threat percentages as protected (secret) values, which were previously discarded.
+
 ## 1.0.4
 - **Nameplate colors:** Caster mobs now have dark blue nameplates, making them easier to distinguish from already-pulled mobs you have aggro on as a tank.
 

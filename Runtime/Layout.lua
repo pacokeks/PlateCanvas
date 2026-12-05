@@ -252,6 +252,7 @@ function Runtime:RefreshPlateType(key, rebuild)
 end
 
 function Runtime:ApplyColors()
+    self:ClearThreatColorCache()
     for unit, view in pairs(self.activePlates) do
         if view.friendlyNpc then self:ApplyTextColors(view) end
         if view.interruptedCastTimer then

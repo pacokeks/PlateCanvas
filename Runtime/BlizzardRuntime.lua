@@ -180,6 +180,7 @@ function BlizzardRuntime:ApplyColors()
     if not enabled then
         return
     end
+    namespace.Runtime:ClearThreatColorCache()
 
     for _, record in pairs(recordsByUnit) do
         updateRecord(record)

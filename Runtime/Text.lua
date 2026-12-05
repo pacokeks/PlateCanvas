@@ -170,6 +170,8 @@ function Runtime:ApplyTextPositions(category)
             self:UpdateProfileDetails(unit, view, view.identity)
         elseif category == "questieIcon" then
             self:UpdateQuestieIcon(unit, view)
+        elseif category == "threatPercent" then
+            self:UpdateThreatText(view)
         else
             self:ApplyTextPosition(view, category)
         end
