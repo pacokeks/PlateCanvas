@@ -1,0 +1,66 @@
+## Interface: 120105, 120107
+## Title: PlateCanvas
+## Notes: PlateCanvas - Nameplates
+## Author: Pascal
+## Version: 1.0.6
+## IconTexture: Interface\AddOns\PlateCanvas\icon.png
+## SavedVariables: PlateCanvasDB, PlateCanvasProfilesDB
+## OptionalDeps: Questie
+
+Core\Identity.lua
+Core\Compatibility.lua
+Core\Config.lua
+Data\Preset.lua
+Data\ForeverPreset.lua
+Data\StandardProfile.lua
+Settings\ColorSettings.lua
+Settings\FontSettings.lua
+Settings\TextSettings.lua
+Settings\PlateDimensions.lua
+Settings\PlateTypes.lua
+Logic\HealthFormat.lua
+Logic\DisplayText.lua
+Logic\FactionBadge.lua
+Logic\NpcClassification.lua
+Logic\TargetIndicator.lua
+Logic\RaidTargetIndicator.lua
+Logic\Appearance.lua
+Logic\FriendlyNameStyle.lua
+Logic\FrameLayout.lua
+Logic\CombatState.lua
+Logic\Interrupts.lua
+Logic\KickTracker.lua
+Logic\CastDuration.lua
+Logic\AuraDisplay.lua
+Logic\NameplateStacking.lua
+Data\ForeverEncounterData.lua
+Settings\Rules.lua
+Runtime\Runtime.lua
+Runtime\Shared.lua
+Runtime\PlateView.lua
+Runtime\Selection.lua
+Runtime\Kicks.lua
+Runtime\Auras.lua
+Runtime\Casts.lua
+Runtime\UnitIdentity.lua
+Runtime\Health.lua
+Runtime\Lifecycle.lua
+Runtime\Debug.lua
+Runtime\Indicators.lua
+Runtime\Layout.lua
+Runtime\Text.lua
+Runtime\Events.lua
+Runtime\BlizzardRuntime.lua
+UI\Menu\Shared.lua
+UI\Menu\Menu.lua
+UI\Menu\Widgets.lua
+UI\Menu\Controls.lua
+UI\Menu\Window.lua
+UI\ColorMenu.lua
+UI\FontMenu.lua
+UI\Preview.lua
+UI\PlateTypeMenu.lua
+UI\EncounterMenu.lua
+UI\ProfileMenu.lua
+Core\Core.lua
+Core\SlashCommands.lua
