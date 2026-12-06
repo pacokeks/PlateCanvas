@@ -87,8 +87,8 @@ function Runtime:ApplyCastBackground(view)
     view.castBackground:SetColorTexture(tint[1], tint[2], tint[3], opacity)
 end
 
-function Runtime:ApplyCastFill(view, color)
-    local tint = color == Config.colors.interruptedCast and color or PlateTypes:Value(view, "cast", color)
+function Runtime:ApplyCastFill(view, color, resolved)
+    local tint = (resolved or color == Config.colors.interruptedCast) and color or PlateTypes:Value(view, "cast", color)
     local opacity = PlateTypes:Value(view, "castOpacity", color[4])
     view.cast:SetStatusBarColor(tint[1], tint[2], tint[3], opacity)
 end

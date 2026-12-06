@@ -318,7 +318,8 @@ end
 
 function Runtime:CreateNativeAuraContainers(view, unit)
     if (not self:ShouldShowPlateAura(view, "showBuffs") and
-        not self:ShouldShowPlateAura(view, "showDebuffs")) or not supportsNativeAuraContainers() then
+        not self:ShouldShowPlateAura(view, "showDebuffs") and
+        AuraDisplay:GetDispelMode(Config, view) == "off") or not supportsNativeAuraContainers() then
         return
     end
 
@@ -367,7 +368,7 @@ function Runtime:CreateNativeAuraContainers(view, unit)
     for _, group in ipairs(AuraDisplay:GetRightAuraGroups()) do
         local initializeFrame = initializeImportantBuffButton
 
-        if group.key == "purgeableBuffs" then
+        if group.purgeable then
             initializeFrame = initializePurgeableBuffButton
         elseif group.crowdControl then
             initializeFrame = initializeCrowdControlButton
@@ -442,6 +443,7 @@ function Runtime:ApplyAuraVisibility(view)
     local showDebuffs = self:ShouldShowPlateAura(view, "showDebuffs")
     local showBuffs = self:ShouldShowPlateAura(view, "showBuffs")
     local friendlyPlayer = view.friendlyPlayer == true
+    local dispelMode = AuraDisplay:GetDispelMode(Config, view)
     for _, group in ipairs(AuraDisplay:GetPlayerDebuffGroups()) do
         local maximum = group.maxFrameCount or Config.auraMaxCount
         local enabled = showDebuffs and friendlyPlayer == (group.friendlyPlayer == true)
@@ -457,6 +459,11 @@ function Runtime:ApplyAuraVisibility(view)
             container = view.crowdControlContainer
         end
         enabled = enabled and friendlyPlayer == (group.friendlyPlayer == true)
+        if group.purgeable then
+            enabled = dispelMode == group.dispelMode
+        elseif group.dispelMode then
+            enabled = enabled and dispelMode == group.dispelMode
+        end
         local maximum = group.maxFrameCount or Config.auraMaxCount
         container:SetAuraGroupMaxFrameCount(
             group.key, enabled and maximum or 0
@@ -492,7 +499,8 @@ function Runtime:UpdateAuras(unit)
     local showRegularAuras = CombatState:CanReadAuras(inCombat)
     local showReadablePandemic = not showRegularAuras and Rules.appearance.pandemic and
         Compatibility:GetCurrentFlavor() == "forever"
-    if not showRegularAuras and not showReadablePandemic then
+    local dispelMode = AuraDisplay:GetDispelMode(Config, view)
+    if not showRegularAuras and not showReadablePandemic and dispelMode == "off" then
         for _, aura in ipairs(view.auras) do
             aura.pandemicData = nil
             self:UpdatePandemicButton(aura, nil, 0)
@@ -504,21 +512,36 @@ function Runtime:UpdateAuras(unit)
 
     local shown = 0
     local layout = AuraDisplay:GetDebuffLayout(Config)
-    local filters = {}
-    if self:ShouldShowPlateAura(view, "showBuffs") then filters[#filters + 1] = "HELPFUL" end
-    if self:ShouldShowPlateAura(view, "showDebuffs") then filters[#filters + 1] = "HARMFUL" end
+    local passes = {}
+    if dispelMode ~= "off" then
+        passes[#passes + 1] = {
+            filter = dispelMode == "own" and AuraDisplay:GetPlayerDispelFilter() or "HELPFUL",
+            helpful = true, dispels = true,
+        }
+    end
+    if showRegularAuras and self:ShouldShowPlateAura(view, "showBuffs") then
+        passes[#passes + 1] = {
+            filter = dispelMode == "own" and "HELPFUL|!RAID_PLAYER_DISPELLABLE" or "HELPFUL",
+            helpful = true,
+        }
+    end
+    if self:ShouldShowPlateAura(view, "showDebuffs") then
+        passes[#passes + 1] = {filter = "HARMFUL"}
+    end
 
-    for _, filter in ipairs(filters) do
-        local helpful = filter == "HELPFUL"
+    local dispelsShown = 0
+    for _, pass in ipairs(passes) do
+        local helpful = pass.helpful
         local anchor = helpful and view.importantBuffAnchor or view.auraAnchor
         local layer = helpful and view.importantBuffLayer or view.auraLayer
         local scale = helpful and getBuffSizeScale(view) or 1
         local step = helpful and 1 or anchor.horizontalStep
-        local horizontalOffset = 0
-        local limit = math.min(#view.auras, Config.auraMaxCount + (view.friendlyPlayer and shown or 0))
+        local spacing = (layout.iconSize + layout.iconSpacing) * scale
+        local horizontalOffset = helpful and dispelsShown * spacing or 0
+        local limit = math.min(#view.auras, Config.auraMaxCount + (view.friendlyPlayer and shown or dispelsShown))
         for index = 1, 40 do
             if shown >= limit then break end
-            local ok, rawAura = pcall(C_UnitAuras.GetAuraDataByIndex, unit, index, filter)
+            local ok, rawAura = pcall(C_UnitAuras.GetAuraDataByIndex, unit, index, pass.filter)
             if not ok or type(rawAura) == "nil" then break end
             local auraData = DisplayText:SafeValue(rawAura, nil)
             if auraData and not canAccessValue(auraData) then auraData = nil end
@@ -526,9 +549,15 @@ function Runtime:UpdateAuras(unit)
             local tracked = namespace.auraRules[spell] or Rules:GetAura(spell)
             local mine = auraData and DisplayText:SafeValue(auraData.isFromPlayerOrPlayerPet, false)
             local pandemic = Rules.pandemic[spell] and (not helpful and mine)
-            if auraData and (showRegularAuras and (view.friendlyPlayer or tracked or (not helpful and mine))
-                or showReadablePandemic and pandemic) then
+            local dispellable = helpful and dispelMode == "all" and auraData and
+                AuraDisplay:IsEnemyDispelType(DisplayText:SafeValue(auraData.dispelName, nil))
+            local showDispel = pass.dispels and (dispelMode == "own" or dispellable)
+            local showRegular = not pass.dispels and not dispellable and
+                (showRegularAuras and (view.friendlyPlayer or tracked or (not helpful and mine))
+                or showReadablePandemic and pandemic)
+            if auraData and (showDispel or showRegular) then
                 shown = shown + 1
+                if showDispel then dispelsShown = dispelsShown + 1 end
                 local aura = view.auras[shown]
                 aura.pandemicData = Rules.pandemic[spell] and auraData or nil
                 self:UpdatePandemicButton(aura, aura.pandemicData, GetTime and GetTime() or 0)
@@ -539,9 +568,17 @@ function Runtime:UpdateAuras(unit)
                     anchor.itemPoint, layer, anchor.itemPoint,
                     horizontalOffset * step / scale, 0
                 )
-                horizontalOffset = horizontalOffset +
-                    (layout.iconSize + layout.iconSpacing) * scale
+                horizontalOffset = horizontalOffset + spacing
                 aura.icon:SetTexture(DisplayText:SafeValue(auraData.icon, nil))
+                if showDispel and not aura.dispelBorder then
+                    local border = AuraDisplay:GetPurgeableBuffBorder()
+                    aura.dispelBorder = createBorder(aura, border.thickness, border.color)
+                end
+                if aura.dispelBorder then
+                    for _, edge in ipairs(aura.dispelBorder) do
+                        edge:SetShown(showDispel == true)
+                    end
+                end
                 local stacks = DisplayText:SafeValue(auraData.applications, 0)
                 aura.count:SetText(stacks > 1 and stacks or "")
                 aura:Show()

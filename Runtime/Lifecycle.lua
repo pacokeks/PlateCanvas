@@ -330,7 +330,7 @@ function Runtime:ApplyNpcPresentation(view)
     view.level:SetShown(PlateTypes:IsTextShown(view, "level", TextSettings:IsShown("level")))
     local showAuras = self:ShouldShowPlateAura(view, "showBuffs") or self:ShouldShowPlateAura(view, "showDebuffs")
     view.auraLayer:SetShown(showAuras)
-    view.importantBuffLayer:SetShown(showAuras)
+    view.importantBuffLayer:SetShown(showAuras or namespace.AuraDisplay:GetDispelMode(Config, view) ~= "off")
     view.cast:SetAlpha(view.showCastBar and 1 or 0)
     view.castIconFrame:SetAlpha(view.showCastBar and 1 or 0)
     for _, border in ipairs(view.healthBorder) do border:SetShown(showBar and not view.roundedHealthTexture) end

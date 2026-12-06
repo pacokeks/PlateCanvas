@@ -107,28 +107,35 @@ end
 
 local function updateCastVisual(view, cooldown)
     Runtime:ApplyCastBackground(view)
-    if view.friendlyPlayer then
-        Runtime:ApplyCastFill(view, view.isChannel and Config.colors.channelCast or Config.colors.normalCast)
+    local normalColor = view.isChannel and Config.colors.channelCast or Config.colors.normalCast
+    if view.friendlyPlayer or view.friendlyNpc then
+        Runtime:ApplyCastFill(view, normalColor)
         view.interruptMarkerFrame:Hide()
         return
     end
 
-    local activeColor = Config.colors.interruptUnavailableCast
-    local cooldownReady
-    if cooldown then
-        cooldownReady = cooldown:IsZero()
-        activeColor = evaluateColorBoolean(cooldownReady, Config.colors.interruptReadyCast, activeColor)
+    local hasInterrupt = Runtime.interruptSpellID ~= nil
+    local showInterrupt = Config.showAllInterrupts or (Config.showOwnInterrupts and hasInterrupt)
+    local activeColor = PlateTypes:Value(view, "cast", normalColor)
+    local cooldownReady = not hasInterrupt
+    if showInterrupt then
+        if cooldown then cooldownReady = cooldown:IsZero() end
+        activeColor = evaluateColorBoolean(cooldownReady, Config.colors.interruptReadyCast,
+            Config.colors.interruptUnavailableCast)
     end
-    if view.isChannel then activeColor = Config.colors.channelCast end
+    local notInterruptible = view.castNotInterruptible
+    if type(notInterruptible) == "nil" then
+        notInterruptible = not view.markerInterruptible
+    end
     Runtime:ApplyCastFill(view, evaluateColorBoolean(
-        view.castNotInterruptible, Config.colors.protectedCast, activeColor
-    ))
-    if not cooldown then
+        notInterruptible, Config.colors.protectedCast, activeColor
+    ), true)
+    if not showInterrupt or not cooldown then
         view.interruptMarkerFrame:Hide()
         return
     end
     local markerAlpha = Compatibility:EvaluateBoolean(cooldownReady, 0, 1)
-    markerAlpha = Compatibility:EvaluateBoolean(view.castNotInterruptible, 0, markerAlpha)
+    markerAlpha = Compatibility:EvaluateBoolean(notInterruptible, 0, markerAlpha)
     view.interruptMarkerFrame:SetAlpha(markerAlpha)
     view.interruptMarkerFrame:Show()
 end

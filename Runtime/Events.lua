@@ -170,7 +170,8 @@ function Runtime:OnEvent(
         end
     elseif event == "UNIT_NAME_UPDATE" then
         local view = self.activePlates[unit]
-        if view and (view.friendlyNpc or view.friendlyPlayer or view.identity and view.identity.isPlayer) and hasNpcName(unit) then
+        if view and (Config.hideFurnitureNames or view.friendlyNpc or view.friendlyPlayer or
+            view.identity and view.identity.isPlayer) and hasNpcName(unit) then
             view.identity = self:BuildPlateIdentity(unit)
             view.name:SetText(view.identity.name)
             if view.friendlyPlayer then
@@ -237,7 +238,8 @@ function Runtime:OnEvent(
         for plate in pairs(self.activePlates) do self:UpdateHealth(plate, true, false) end
     elseif event == "PLAYER_SPECIALIZATION_CHANGED" or
         event == "PLAYER_ROLES_ASSIGNED" or
-        event == "TRAIT_CONFIG_UPDATED" or event == "SPELLS_CHANGED" then
+        event == "TRAIT_CONFIG_UPDATED" or event == "SPELLS_CHANGED" or
+        (event == "UNIT_PET" and unit == "player") then
         self:RefreshPlayerRole()
         self:RefreshInterruptSpell()
         self:RefreshAllyInterrupt()
@@ -245,6 +247,7 @@ function Runtime:OnEvent(
         for plateUnit in pairs(self.activePlates) do
             self:UpdateHealth(plateUnit, true, false)
             self:UpdateCast(plateUnit)
+            self:UpdateAuras(plateUnit)
         end
     elseif Interrupts:IsPlayerInterruptCast(
         event,
@@ -313,6 +316,7 @@ function Runtime:GetEventRegistrationPlan(_, flavor)
         "SPELL_UPDATE_COOLDOWN",
         "TRAIT_CONFIG_UPDATED",
         "SPELLS_CHANGED",
+        "UNIT_PET",
         "GROUP_ROSTER_UPDATE",
         "UNIT_HEALTH",
         "UNIT_MAXHEALTH",

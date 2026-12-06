@@ -6,10 +6,24 @@ local Runtime = namespace.Runtime
 local Shared = namespace.RuntimeShared
 local CombatState = namespace.CombatState
 local Compatibility = namespace.Compatibility
+local Config = namespace.Config
 local DisplayText = namespace.DisplayText
 local NpcClassification = namespace.NpcClassification
 local Rules = namespace.Rules
 local canAccessValue = Shared.canAccessValue
+local furnitureNames = {
+    stuhl = true,
+    bank = true,
+    holzstuhl = true,
+    steinbank = true,
+    ["kurzer holzsitz"] = true,
+}
+
+local function isFurnitureName(name)
+    if type(name) ~= "string" then return false end
+    local normalized = name:lower():gsub("%s+", " "):match("^%s*(.-)%s*$")
+    return furnitureNames[normalized] == true
+end
 
 function Runtime:GetPlateIdentity(view, builder)
     if not view.identity then
@@ -147,12 +161,13 @@ function Runtime:BuildPlateIdentity(unit)
     local rawName, surname = UnitName(unit)
     local npcID = namespace.GetProfileNpcId(unit)
     local rule = Rules.npcs[npcID]
-    local isPlayer = DisplayText:SafeValue(UnitIsPlayer(unit), false)
+    local isPlayer = DisplayText:SafeValue(UnitIsPlayer(unit), nil)
     local profileName = DisplayText:SafeValue(rawName, nil)
     local name
     if isPlayer then
         name = DisplayText:FormatPlayerName(rawName, surname, flavor)
-    else
+    elseif not (Config.hideFurnitureNames and
+        (isFurnitureName(profileName) or isFurnitureName(rule and rule.name))) then
         name = DisplayText:FormatNpcName(rule and rule.name or rawName, classification, flavor)
     end
 
@@ -162,7 +177,7 @@ function Runtime:BuildPlateIdentity(unit)
         unitCategory = self:GetUnitCategory(unit),
         appearanceClassification = appearanceClassification,
         isCaster = profileColorKey == "caster",
-        isPlayer = isPlayer,
+        isPlayer = isPlayer or false,
         reaction = DisplayText:SafeValue(UnitReaction(unit, "player"), nil),
         name = name,
     }

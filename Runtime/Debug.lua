@@ -7,6 +7,7 @@ local Shared = namespace.RuntimeShared
 local DisplayText = namespace.DisplayText
 local PlateTypes = namespace.PlateTypes
 local getPlateUnit = Shared.getPlateUnit
+local Config = namespace.Config
 
 local function plateDebugVisibility(frame)
     if not frame then return "-" end
@@ -15,6 +16,36 @@ local function plateDebugVisibility(frame)
     local alpha = frame.GetEffectiveAlpha and DisplayText:SafeValue(frame:GetEffectiveAlpha(), nil)
     return (shown == true and "shown" or shown == false and "hidden" or "?") ..
         "/" .. (type(alpha) == "number" and ("%.2f"):format(alpha) or "?")
+end
+
+function Runtime:PrintPlateCheck(frameName)
+    print("PlateCanvas check", "mode:", Config.nameplateMode, "furniture filter:", Config.hideFurnitureNames,
+        "combat:", InCombatLockdown and InCombatLockdown() or false)
+    local tooltip = GameTooltip and not GameTooltip:IsForbidden() and GameTooltip:IsShown()
+    if tooltip and GameTooltipTextLeft1 then
+        print("GameTooltip:", GameTooltipTextLeft1:GetText())
+    end
+    local count = 0
+    for _, base in pairs(C_NamePlate.GetNamePlates()) do
+        if not (base.IsForbidden and base:IsForbidden()) and base:IsShown() then
+            local name = base:GetName()
+            if not frameName or (name and name:lower() == frameName) then
+                count = count + 1
+                local view = base.PlateCanvasView
+                local unit = getPlateUnit(base) or (view and view.unit)
+                local unitName = unit and UnitName(unit)
+                local guid = unit and UnitGUID(unit)
+                local text = view and view.name and view.name:GetText()
+                -- Chat can display secret values directly. Lua cannot format or compare them.
+                print(name or "Unnamed frame", "token:", unit, "WoW:", unitName, "PlateCanvas:", text,
+                    "name secret:", issecretvalue and issecretvalue(unitName) or false,
+                    "GUID secret:", issecretvalue and issecretvalue(guid) or false, "GUID:", guid)
+                print("  Blizzard:", plateDebugVisibility(base.UnitFrame), "PlateCanvas:", plateDebugVisibility(view),
+                    "name:", plateDebugVisibility(view and view.name))
+            end
+        end
+    end
+    print("PlateCanvas check", "visible accessible plates:", count)
 end
 
 function Runtime:GetTargetPlateDebug()

@@ -17,6 +17,7 @@ local CROWD_CONTROL_BORDER = {
 local IMPORTANT_BUFF_LEFT_ADJUSTMENT = 10
 local IMPORTANT_BUFF_ICON_SCALE = 1
 local PURGEABLE_BUFF_FILTER = "HELPFUL|RAID_PLAYER_DISPELLABLE"
+local ENEMY_DISPEL_TYPES = {Magic = true, Enrage = true}
 local CROWD_CONTROL_FILTER = "HARMFUL|CROWD_CONTROL"
 local PLAYER_DEBUFF_FILTER = "HARMFUL|PLAYER|!CROWD_CONTROL"
 local ROUND_DOWN = 2
@@ -27,11 +28,9 @@ local HEART_STRIKE_SPELL_IDS = {
 }
 
 local IMPORTANT_BUFF_FILTERS = {
-    "HELPFUL|BIG_DEFENSIVE|!RAID_PLAYER_DISPELLABLE",
-    "HELPFUL|EXTERNAL_DEFENSIVE|!BIG_DEFENSIVE" ..
-        "|!RAID_PLAYER_DISPELLABLE",
-    "HELPFUL|IMPORTANT|!BIG_DEFENSIVE|!EXTERNAL_DEFENSIVE" ..
-        "|!RAID_PLAYER_DISPELLABLE",
+    "HELPFUL|BIG_DEFENSIVE",
+    "HELPFUL|EXTERNAL_DEFENSIVE|!BIG_DEFENSIVE",
+    "HELPFUL|IMPORTANT|!BIG_DEFENSIVE|!EXTERNAL_DEFENSIVE",
 }
 
 local RIGHT_AURA_GROUPS = {
@@ -39,6 +38,15 @@ local RIGHT_AURA_GROUPS = {
     {
         key = "purgeableBuffs",
         filter = PURGEABLE_BUFF_FILTER,
+        dispelMode = "own",
+        purgeable = true,
+    },
+    {
+        key = "allPurgeableBuffs",
+        filter = "HELPFUL",
+        candidateFilters = {includeDispelTypes = ENEMY_DISPEL_TYPES},
+        dispelMode = "all",
+        purgeable = true,
     },
     {
         key = "deduplicatedHeartStrike",
@@ -58,19 +66,22 @@ local RIGHT_AURA_GROUPS = {
         },
         crowdControl = true,
     },
-    {
-        key = "importantBuff1",
-        filter = IMPORTANT_BUFF_FILTERS[1],
-    },
-    {
-        key = "importantBuff2",
-        filter = IMPORTANT_BUFF_FILTERS[2],
-    },
-    {
-        key = "importantBuff3",
-        filter = IMPORTANT_BUFF_FILTERS[3],
-    },
 }
+
+-- Only one variant is visible, so a marked buff cannot also appear as a regular buff.
+for index, filter in ipairs(IMPORTANT_BUFF_FILTERS) do
+    local key = "importantBuff" .. index
+    RIGHT_AURA_GROUPS[#RIGHT_AURA_GROUPS + 1] = {
+        key = key, filter = filter, dispelMode = "off",
+    }
+    RIGHT_AURA_GROUPS[#RIGHT_AURA_GROUPS + 1] = {
+        key = key .. "Own", filter = filter .. "|!RAID_PLAYER_DISPELLABLE", dispelMode = "own",
+    }
+    RIGHT_AURA_GROUPS[#RIGHT_AURA_GROUPS + 1] = {
+        key = key .. "All", filter = filter, dispelMode = "all",
+        candidateFilters = {excludeDispelTypes = ENEMY_DISPEL_TYPES},
+    }
+end
 
 local EXCLUDED_SPELL_IDS = {
     [33917] = true,
@@ -163,6 +174,22 @@ function AuraDisplay:GetRightAuraGroups()
     return RIGHT_AURA_GROUPS
 end
 
+function AuraDisplay:GetDispelMode(config, view)
+    if view.friendlyPlayer or view.friendlyNpc or view.showHealthBar == false then
+        return "off"
+    end
+    if config.showAllDispels then return "all" end
+    return config.showOwnDispels and "own" or "off"
+end
+
+function AuraDisplay:GetPlayerDispelFilter()
+    return PURGEABLE_BUFF_FILTER
+end
+
+function AuraDisplay:IsEnemyDispelType(dispelType)
+    return dispelType == "" or ENEMY_DISPEL_TYPES[dispelType] == true
+end
+
 function AuraDisplay:GetImportantBuffAnchorLayout(iconSpacing, arrowWidth)
     return {
         layerPoint = "LEFT",
@@ -201,7 +228,7 @@ function AuraDisplay:GetImportantBuffInteraction()
 end
 
 function AuraDisplay:GetRightAuraMaximumLineSize(config)
-    local filterCount = #RIGHT_AURA_GROUPS
+    local filterCount = #IMPORTANT_BUFF_FILTERS + 4
     local elementSize = config.iconSize + config.iconSpacing
 
     return config.maxCount * filterCount * elementSize

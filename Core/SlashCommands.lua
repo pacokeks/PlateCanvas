@@ -15,6 +15,8 @@ if CreateFrame then
         elseif command == "reset" then
             Core:ResetDimensions()
             print(Identity.name .. ": width, height, and name size reset.")
+        elseif command == "check" or command:match("^check%s+nameplate%d+$") then
+            namespace.Runtime:PrintPlateCheck(command:match("^check%s+(nameplate%d+)$"))
         elseif command == "debug target" then
             local report = namespace.Runtime:GetTargetPlateDebug()
             local entries = Core.database.plateDebug or {}
@@ -35,7 +37,7 @@ if CreateFrame then
                 print("PlateCanvas: no recording was active. Use /platecanvas debug on before reproducing the issue.")
             end
         else
-            print(Identity.name .. ": use /platecanvas, /platecanvas reset, or /platecanvas debug on/off.")
+            print(Identity.name .. ": use /platecanvas, /platecanvas check [NamePlate1], /platecanvas reset, or /platecanvas debug on/off.")
         end
     end
 end

@@ -17,7 +17,7 @@ function Menu:CreateWindow()
     self.panels = {}
     self.textCategory = "name"
     frame:Hide()
-    frame:SetSize(380, Config.nameplateMode == "blizzard" and 310 or 614)
+    frame:SetSize(380, Config.nameplateMode == "blizzard" and 310 or 670)
     frame:SetPoint("CENTER")
     frame:SetFrameStrata("DIALOG")
     frame:SetClampedToScreen(true)
@@ -111,6 +111,9 @@ function Menu:CreateWindow()
     self.controls.focusBorderEnabled = self:CreateCheckbox(
         frame, "Türkiser Fokusrahmen", 22, -369,
         function() self.core:ToggleSelectionOption("focusBorderEnabled") end)
+    self.controls.hideFurnitureNames = self:CreateCheckbox(
+        frame, "Hide furniture names", 194, -369,
+        function() self.core:ToggleFurnitureNames() end)
     self.controls.targetHighlightPercent = self:CreateSlider(frame,
         {label = "Zielaufhellung (%)", min = 0, max = 100, step = 1}, -404,
         function(value) self.core:SetTargetHighlightPercent(value) end)
@@ -135,4 +138,15 @@ function Menu:CreateWindow()
     self:CreateButton(frame, "Reset to Standard", 194, -503, 164,
         function() self:ConfirmResetDefaults() end)
     self:CreateButton(frame, "Encounter Rules", 22, -547, 336, toggleEncounterRules)
+    self.combatHintControls = {}
+    for _, setting in ipairs({
+        {"showOwnDispels", "Dispels I can use", 22, -589},
+        {"showAllDispels", "Dispels for everyone", 194, -589},
+        {"showOwnInterrupts", "Interrupts I can use", 22, -619},
+        {"showAllInterrupts", "Interrupts for everyone", 194, -619},
+    }) do
+        local key, label, x, y = unpack(setting)
+        self.combatHintControls[key] = self:CreateCheckbox(frame, label, x, y,
+            function() self.core:ToggleCombatHint(key) end)
+    end
 end

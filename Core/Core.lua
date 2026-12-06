@@ -197,6 +197,13 @@ function Core:ToggleFirstNameOnly()
     namespace.Menu:Refresh()
 end
 
+function Core:ToggleFurnitureNames()
+    Config.hideFurnitureNames = not Config.hideFurnitureNames
+    self.database.hideFurnitureNames = Config.hideFurnitureNames
+    self.runtime:RefreshClassificationMarkers()
+    namespace.Menu:Refresh()
+end
+
 function Core:ToggleFactionBadge()
     Config.showFactionBadge = not Config.showFactionBadge
     self.database.showFactionBadge = Config.showFactionBadge
@@ -228,6 +235,27 @@ function Core:ToggleBuffs()
     Config.showBuffs = not Config.showBuffs
     self.database.showBuffs = Config.showBuffs
     self.runtime:ApplyAuraSettings()
+    namespace.Menu:Refresh()
+end
+
+local combatHintDefaults = {
+    showOwnDispels = true,
+    showAllDispels = false,
+    showOwnInterrupts = true,
+    showAllInterrupts = false,
+}
+
+function Core:ToggleCombatHint(key)
+    if combatHintDefaults[key] == nil or Config.nameplateMode ~= "custom" then
+        return
+    end
+    Config[key] = not Config[key]
+    self.database[key] = Config[key]
+    if key == "showOwnDispels" or key == "showAllDispels" then
+        self.runtime:ApplyAuraSettings()
+    else
+        self.runtime:RefreshCastCooldowns(true)
+    end
     namespace.Menu:Refresh()
 end
 
@@ -439,6 +467,7 @@ if CreateFrame then
         Config.focusBorderEnabled = Core.database.focusBorderEnabled ~= false
         Config.showFactionBadge = Core.database.showFactionBadge == true
         Config.firstNameOnly = Core.database.firstNameOnly == true
+        Config.hideFurnitureNames = Core.database.hideFurnitureNames ~= false
         Config.classificationMarkerStyle =
             Core.database.classificationMarkerStyle == "letters" and
             "letters" or "icons"
@@ -446,6 +475,11 @@ if CreateFrame then
         Config.highlightImportantCasts =
             Core.database.highlightImportantCasts ~= false
         Config.showBuffs = Core.database.showBuffs ~= false
+        for key, defaultValue in pairs(combatHintDefaults) do
+            local saved = Core.database[key]
+            if type(saved) ~= "boolean" then saved = defaultValue end
+            Config[key] = saved
+        end
         Config.showDebuffs = Core.database.showDebuffs ~= false
         Core:InitializeDimensions()
         Core:InitializeDebuffSize()

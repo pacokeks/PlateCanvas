@@ -82,6 +82,7 @@ function Menu:Refresh()
     self.controls.platerDoubleArrows:Refresh(Config.platerDoubleArrows)
     self.controls.darkFocusEnabled:Refresh(Config.darkFocusEnabled)
     self.controls.focusBorderEnabled:Refresh(Config.focusBorderEnabled)
+    self.controls.hideFurnitureNames:Refresh(Config.hideFurnitureNames)
     self.controls.factionBadge:Refresh(Config.showFactionBadge)
     local markerStyle = self.controls.classificationMarkerStyle
     if markerStyle then
@@ -91,6 +92,9 @@ function Menu:Refresh()
     end
     self.controls.castTarget:Refresh(Config.showCastTargetName)
     self.controls.importantCasts:Refresh(Config.highlightImportantCasts)
+    for key, control in pairs(self.combatHintControls) do
+        control:Refresh(Config[key])
+    end
     if self.controls.firstNameOnly then self.controls.firstNameOnly:Refresh(Config.firstNameOnly) end
     self.controls.targetArrowSpacing:SetValue(Config.targetArrowSpacing)
     self.controls.targetArrowSpacing.valueText:SetText(

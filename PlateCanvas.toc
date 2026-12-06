@@ -2,7 +2,7 @@
 ## Title: PlateCanvas
 ## Notes: PlateCanvas - Nameplates
 ## Author: Pascal
-## Version: 1.0.5
+## Version: 1.0.6
 ## IconTexture: Interface\AddOns\PlateCanvas\icon.png
 ## SavedVariables: PlateCanvasDB, PlateCanvasProfilesDB
 ## OptionalDeps: Questie

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.6
+- **Dispel indicators:** Removable enemy Magic and Enrage buffs show a green-bordered icon even when regular buffs are hidden. The default shows buffs the current character can remove. **Dispels for everyone** is off by default.
+- **Interrupt indicators:** Interruptible enemy casts and channels use different colors when your interrupt is ready or on cooldown. **Interrupts for everyone** also highlights interruptible abilities on characters without an interrupt and is off by default.
+- **Furniture names:** The filter is enabled by default and recognizes "Kurzer Holzsitz" when the client exposes a readable name. Blizzard can restrict access to names and GUIDs in instances, which prevents matching individual objects there.
+- **Nameplate diagnostics:** Use `/platecanvas check` to inspect visible nameplates without targeting them. Use `/platecanvas check NamePlate1` to inspect a specific frame. The report includes the unit token, displayed name, GUID, and whether the client restricts access to the name or GUID.
+
 ## 1.0.5
 - **Threat color steps:** Threat colors now fade in three steps (at 70 / 80 / 90 % threat) toward the next threat state instead of switching all at once. This also works with the client's protected (secret) threat values, using Blizzard's color curves. As DPS the bar shifts toward the aggro color, as a tank who lost threat it shifts back toward the secure color. Toggle under Colors → Threat → "Color steps by threat %" (on by default).
 - **Threat percent text:** New text element "Threat percent" shows your threat on enemy nameplates. Size and position are adjustable. It uses the threat color by default and can be switched to white, with no, normal, or thick outline. The colored number follows the same threat color steps as the bar.
