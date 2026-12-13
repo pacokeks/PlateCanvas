@@ -197,6 +197,14 @@ function Core:ToggleFirstNameOnly()
     namespace.Menu:Refresh()
 end
 
+-- key: "blizzardThreatPercent" or "blizzardThreatFallback"
+function Core:ToggleThreatPercentOption(key)
+    Config[key] = not Config[key]
+    self.database[key] = Config[key]
+    self.runtime:ApplyColors()
+    namespace.Menu:Refresh()
+end
+
 function Core:ToggleFurnitureNames()
     Config.hideFurnitureNames = not Config.hideFurnitureNames
     self.database.hideFurnitureNames = Config.hideFurnitureNames
@@ -468,6 +476,8 @@ if CreateFrame then
         Config.showFactionBadge = Core.database.showFactionBadge == true
         Config.firstNameOnly = Core.database.firstNameOnly == true
         Config.hideFurnitureNames = Core.database.hideFurnitureNames ~= false
+        Config.blizzardThreatPercent = Core.database.blizzardThreatPercent == true
+        Config.blizzardThreatFallback = Core.database.blizzardThreatFallback ~= false
         Config.classificationMarkerStyle =
             Core.database.classificationMarkerStyle == "letters" and
             "letters" or "icons"

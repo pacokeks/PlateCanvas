@@ -175,10 +175,39 @@ end
 
 -- Returns percent, isSecret. A secret percent may only be handed to the engine
 -- (FontString, curves): no comparisons or boolean tests on it.
-function Runtime:GetThreatPercent(unit)
+-- Blizzard mode mirrors the default numeric threat indicator: raw % of the tank's threat,
+-- or % of the runner-up's threat while tanking (goes past 300%); 0 is hidden.
+-- With the fallback on, a mob without a Blizzard value shows the scaled percent instead;
+-- this runs per plate on every threat event, so it switches back as soon as Blizzard has data.
+local function isSecret(value)
+    return issecretvalue and issecretvalue(value)
+end
+
+function Runtime:GetThreatPercent(unit, threatStatus)
     if not UnitDetailedThreatSituation then return nil, false end
-    local _, _, percent = UnitDetailedThreatSituation("player", unit)
-    if issecretvalue and issecretvalue(percent) then return percent, true end
+    local isTanking, _, scaled, raw = UnitDetailedThreatSituation("player", unit)
+    local percent = scaled
+    if Config.blizzardThreatPercent then
+        -- Blizzard checks isTanking; status 2/3 only stands in when isTanking is secret
+        -- (status is often 0 on socially pulled mobs even while tanking).
+        local tanking
+        if isSecret(isTanking) then
+            tanking = threatStatus and threatStatus >= 2
+        else
+            tanking = isTanking
+        end
+        local display = raw
+        if tanking and UnitThreatPercentageOfLead then
+            display = UnitThreatPercentageOfLead("player", unit)
+        end
+        -- Blizzard prints "%1.0f" and hides 0, so anything that rounds to 0 counts as no value.
+        local hasDisplay = isSecret(display) or type(display) == "number" and display >= 0.5
+        if hasDisplay or not Config.blizzardThreatFallback then
+            if not hasDisplay then return nil, false end
+            percent = display
+        end
+    end
+    if isSecret(percent) then return percent, true end
     return type(percent) == "number" and percent or nil, false
 end
 
@@ -230,7 +259,7 @@ function Runtime:UpdateThreatText(view)
     else
         text:SetTextColor(1, 1, 1, 1)
     end
-    text:SetFormattedText("%d%%", percent)
+    text:SetFormattedText("%.0f%%", percent)
     text:Show()
 end
 
@@ -251,7 +280,7 @@ function Runtime:GetHealthColor(unit, identity)
         threatState = self:GetCurrentThreatState(unit, threatStatus)
     end
     local threatPercent, threatSecret
-    if threatState ~= "safe" then threatPercent, threatSecret = self:GetThreatPercent(unit) end
+    if threatState ~= "safe" then threatPercent, threatSecret = self:GetThreatPercent(unit, threatStatus) end
     if view then
         view.threatState, view.threatPercent, view.threatPercentSecret = threatState, threatPercent, threatSecret
     end

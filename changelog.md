@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.7
+- **Blizzard threat %:** Enable this option in the main menu to see your threat relative to the tank's. While tanking, you see your threat relative to the next player on the threat list. Values can exceed 100%.
+- **Per-enemy fallback:** By default, enemies with a missing Blizzard percentage or one that rounds to zero show the scaled PlateCanvas percentage instead. This also applies when playing solo. Each nameplate switches back as soon as Blizzard provides a usable value. You can disable the fallback in the main menu.
+- **Client support:** Added separate addon manifests for Mainline, Mists, TBC, Vanilla, and Camelot.
+
 ## 1.0.6
 - **Dispel indicators:** Removable enemy Magic and Enrage buffs show a green-bordered icon even when regular buffs are hidden. The default shows buffs the current character can remove. **Dispels for everyone** is off by default.
 - **Interrupt indicators:** Interruptible enemy casts and channels use different colors when your interrupt is ready or on cooldown. **Interrupts for everyone** also highlights interruptible abilities on characters without an interrupt and is off by default.
