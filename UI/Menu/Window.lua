@@ -17,7 +17,7 @@ function Menu:CreateWindow()
     self.panels = {}
     self.textCategory = "name"
     frame:Hide()
-    frame:SetSize(380, Config.nameplateMode == "blizzard" and 310 or 670)
+    frame:SetSize(380, Config.nameplateMode == "blizzard" and 310 or 730)
     frame:SetPoint("CENTER")
     frame:SetFrameStrata("DIALOG")
     frame:SetClampedToScreen(true)
@@ -149,4 +149,10 @@ function Menu:CreateWindow()
         self.combatHintControls[key] = self:CreateCheckbox(frame, label, x, y,
             function() self.core:ToggleCombatHint(key) end)
     end
+    self.controls.blizzardThreatPercent = self:CreateCheckbox(frame,
+        "Blizzard threat % (can exceed 100)", 22, -649,
+        function() self.core:ToggleThreatPercentOption("blizzardThreatPercent") end)
+    self.controls.blizzardThreatFallback = self:CreateCheckbox(frame,
+        "Fallback to PlateCanvas % if Blizzard has none", 22, -679,
+        function() self.core:ToggleThreatPercentOption("blizzardThreatFallback") end)
 end

@@ -83,6 +83,8 @@ function Menu:Refresh()
     self.controls.darkFocusEnabled:Refresh(Config.darkFocusEnabled)
     self.controls.focusBorderEnabled:Refresh(Config.focusBorderEnabled)
     self.controls.hideFurnitureNames:Refresh(Config.hideFurnitureNames)
+    self.controls.blizzardThreatPercent:Refresh(Config.blizzardThreatPercent)
+    self.controls.blizzardThreatFallback:Refresh(Config.blizzardThreatFallback)
     self.controls.factionBadge:Refresh(Config.showFactionBadge)
     local markerStyle = self.controls.classificationMarkerStyle
     if markerStyle then

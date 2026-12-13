@@ -16,6 +16,7 @@ local furnitureNames = {
     bank = true,
     holzstuhl = true,
     steinbank = true,
+    ["Hoher Lehnstuhl"] = true,
     ["kurzer holzsitz"] = true,
 }
 
