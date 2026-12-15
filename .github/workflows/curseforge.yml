@@ -1,0 +1,77 @@
+name: CurseForge
+on:
+  release:
+    types: [published]
+  workflow_dispatch: {} # Validate the latest release without uploading.
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify release ZIP and prepare Markdown notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          export GH_REPO="$GITHUB_REPOSITORY"
+          tag=${TAG:-$(gh release view --json tagName -q .tagName)}
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          zip="PlateCanvas-$tag.zip"
+          gh release view "$tag" --json name,body,assets > release.json
+          gh release download "$tag" --pattern "$zip"
+          digest=$(jq -er --arg zip "$zip" '.assets[] | select(.name==$zip) | .digest' release.json)
+          echo "${digest#sha256:}  $zip" | sha256sum -c -
+          unzip -tq "$zip"
+          echo "ZIP=$zip" >> "$GITHUB_ENV"
+
+      - name: Match PlateCanvas manifests to CurseForge game versions
+        env:
+          CF_TOKEN: ${{ secrets.CURSEFORGEUPLOAD }}
+        run: |
+          set -euo pipefail
+          test -n "$CF_TOKEN"
+          curl -fsS -H "X-Api-Token: $CF_TOKEN" https://wow.curseforge.com/api/game/wow/versions > versions.json
+          python3 - <<'PY'
+          import json, os, re, zipfile
+
+          clients = {"Camelot": 88568, "Mainline": 517, "Mists": 79434, "TBC": 73246, "Vanilla": 67408}
+          versions = json.load(open("versions.json"))
+          release = json.load(open("release.json"))
+          if not release["body"]:
+              raise SystemExit("Missing release notes")
+          ids = []
+          with zipfile.ZipFile(os.environ["ZIP"]) as archive:
+              for client, kind in clients.items():
+                  toc = archive.read(f"PlateCanvas/PlateCanvas_{client}.toc").decode("utf-8-sig")
+                  version = re.search(r"^## Version: (.+)$", toc, re.M)[1].strip()
+                  if archive.filename != f"PlateCanvas-v{version}.zip":
+                      raise SystemExit(f"Wrong {client} addon version: {version}")
+                  for value in re.search(r"^## Interface: (.+)$", toc, re.M)[1].split(","):
+                      n = int(value)
+                      name = f"{n//10000}.{n//100%100}.{n%100}"
+                      matches = [v["id"] for v in versions if v["gameVersionTypeID"] == kind and v["name"] == name]
+                      print(client, name, matches)
+                      if len(matches) != 1:
+                          raise SystemExit(f"Unknown CurseForge version: {client} {name}")
+                      ids.extend(matches)
+          with open("metadata.json", "w") as out:
+              json.dump(dict(displayName=release["name"], changelog=release["body"],
+                             changelogType="markdown", releaseType="release", gameVersions=ids), out)
+          PY
+
+      - name: Upload to CurseForge
+        if: github.event_name == 'release'
+        env:
+          CF_TOKEN: ${{ secrets.CURSEFORGEUPLOAD }}
+          PROJECT: ${{ vars.CURSEFORGE_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          [[ $PROJECT =~ ^[0-9]+$ ]]
+          curl -fsS -H "X-Api-Token: $CF_TOKEN" -F 'metadata=<metadata.json' -F "file=@$ZIP" \
+            "https://wow.curseforge.com/api/projects/$PROJECT/upload-file" | jq -e '.id'
