@@ -15,28 +15,21 @@ local CLASSIC_FLAVORS = {
     tbc = true,
     vanilla = true,
 }
-local CLASSIFICATION_LETTERS = {
-    elite = "E",
-    rare = "R",
-    rareelite = "RE",
-}
-local FOREVER_CLASSIFICATION_PREFIXES = {
-    elite = "|A:nameplates-icon-elite-gold:14:14|a",
-    rare = "|A:UI-HUD-UnitFrame-Target-PortraitOn-Boss-Rare-Star:14:14|a",
-    rareelite = "|A:nameplates-icon-elite-silver:14:14|a",
+-- Classification marks: letters on Classic flavors, atlas icons on Forever.
+local CLASSIFICATION_MARKS = {
+    elite = {letters = "E", icon = "|A:nameplates-icon-elite-gold:14:14|a"},
+    rare = {letters = "R", icon = "|A:UI-HUD-UnitFrame-Target-PortraitOn-Boss-Rare-Star:14:14|a"},
+    rareelite = {letters = "RE", icon = "|A:nameplates-icon-elite-silver:14:14|a"},
 }
 
-local function defaultSecretCheck(value)
-    return issecretvalue and issecretvalue(value)
+-- Whether the client hides this value from addon code.
+local function hidden(value)
+    return issecretvalue ~= nil and issecretvalue(value)
 end
 
-function DisplayText:SafeValue(value, fallback, secretCheck)
-    secretCheck = secretCheck or defaultSecretCheck
-
-    if secretCheck(value) then
-        return fallback
-    end
-
+-- The value, or the fallback when it is hidden. A custom test can replace `hidden`.
+function DisplayText:SafeValue(value, fallback, isHidden)
+    if (isHidden or hidden)(value) then return fallback end
     return value
 end
 
@@ -80,18 +73,14 @@ function DisplayText:FormatPlayerName(name, surname, flavor)
     return first .. (separators and separators.CHARACTERNAME_SURNAME_SEPARATOR or " ") .. last
 end
 
-function DisplayText:FormatNpcName(name, classification, flavor, secretCheck)
-    secretCheck = secretCheck or defaultSecretCheck
-    if secretCheck(name) then return name end
+function DisplayText:FormatNpcName(name, classification, flavor, isHidden)
+    if (isHidden or hidden)(name) then return name end
     name = name or ""
-
-    local letters = CLASSIFICATION_LETTERS[classification]
-    if not CLASSIC_FLAVORS[flavor] or not letters then return name end
-    if flavor ~= "forever" then return "(" .. letters .. ") " .. name end
-    if namespace.Config.classificationMarkerStyle ~= "letters" then
-        return FOREVER_CLASSIFICATION_PREFIXES[classification] .. name
-    end
-    return letters .. " " .. name
+    local mark = CLASSIFICATION_MARKS[classification]
+    if not (mark and CLASSIC_FLAVORS[flavor]) then return name end
+    if flavor ~= "forever" then return "(" .. mark.letters .. ") " .. name end
+    if namespace.Config.classificationMarkerStyle == "letters" then return mark.letters .. " " .. name end
+    return mark.icon .. name
 end
 
 function DisplayText:FormatLevel(level)

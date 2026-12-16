@@ -1,132 +1,137 @@
 local _, namespace = ...
 
--- Target, focus and mouseover visuals and nameplate stacking priority.
+-- Target, focus and mouseover looks, and which plate is drawn above which.
 
 local Runtime = namespace.Runtime
 local Shared = namespace.RuntimeShared
 local Config = namespace.Config
-local Appearance = namespace.Appearance
+local UnitStyle = namespace.UnitStyle
 local DisplayText = namespace.DisplayText
-local FrameLayout = namespace.FrameLayout
-local TargetIndicator = namespace.TargetIndicator
-local resetCastTimer = Shared.resetCastTimer
+local TargetMarks = namespace.TargetMarks
+
+local function safe(value, fallback)
+    return DisplayText:SafeValue(value, fallback)
+end
+
+-- Stacking ---------------------------------------------------------------------------------
+
+-- Target above casting plates above the rest, NPCs above players if wanted. Each
+-- priority step lifts the plate's frame levels by this much.
+local LEVEL_STEP = 1000
+
+local function setStrata(frame, strata)
+    if frame:GetFrameStrata() ~= strata then frame:SetFrameStrata(strata) end
+end
+
+local function setLevel(frame, level)
+    if frame:GetFrameLevel() ~= level then frame:SetFrameLevel(level) end
+end
 
 function Runtime:UpdatePlatePriority(unit, view)
     local priority = view.isTarget and 2 or self.castingPlates[unit] and 1 or 0
-    local offset = priority * 1000
-    local level = view.normalFrameLevel + offset
-    if view:GetFrameLevel() ~= level then
-        view:SetFrameLevel(level)
+    -- Keep the position anchored to the plate, outside its distance-sorted render tree.
+    if view.unit and (Config.npcAbovePlayers or view:GetParent() == UIParent) then
+        local parent = Config.npcAbovePlayers and UIParent or view.basePlate
+        if view:GetParent() ~= parent then view:SetParent(parent) end
+        local strata
+        if Config.npcAbovePlayers then
+            local player = view.friendlyPlayer or view.identity.isPlayer
+            strata = player and "LOW" or "MEDIUM"
+        else
+            strata = view.blizzardUnitFrame:GetFrameStrata()
+        end
+        setStrata(view, strata)
+        setStrata(view.importantBuffLayer, strata)
     end
-    local buffLevel = view.normalBuffFrameLevel + offset
-    if view.importantBuffLayer:GetFrameLevel() ~= buffLevel then
-        view.importantBuffLayer:SetFrameLevel(buffLevel)
-    end
+    local lift = priority * LEVEL_STEP
+    setLevel(view, view.normalFrameLevel + lift)
+    setLevel(view.importantBuffLayer, view.normalBuffFrameLevel + lift)
 end
 
-function Runtime:SetCastingPlate(unit, view, isCasting)
-    if isCasting then
+function Runtime:SetCastingPlate(unit, view, casting)
+    if casting then
         self.castingPlates[unit] = view
     else
         self.castingPlates[unit] = nil
-        resetCastTimer(view)
+        Shared.resetCastTimer(view)
     end
     self:UpdatePlatePriority(unit, view)
-    if Config.emphasisEnabled then
-        self:UpdatePlateEmphasis(unit, view)
-    end
+    if Config.emphasisMode ~= "off" then self:UpdatePlateEmphasis(unit, view) end
 end
 
+-- Emphasis: target and casting plates bigger, the rest fainter.
 function Runtime:UpdatePlateEmphasis(unit, view, isTarget)
-    if not Config.emphasisEnabled then
-        if view.emphasisApplied then
-            view:SetScale(Config.scale)
-            view:SetAlpha(1)
-            view.emphasisApplied = nil
-        end
+    local mode = Config.emphasisMode
+    local applies = mode == "all"
+    if not applies and mode ~= "off" then
+        applies = UnitStyle:AppliesEmphasis(mode, safe(UnitCanAttack("player", unit), false),
+            safe(UnitIsPlayer(unit), nil), view.unitCategory, safe(UnitReaction(unit, "player"), nil))
+    end
+    if not applies then
+        if not view.emphasisApplied then return end
+        view:SetScale(Config.scale)
+        view:SetAlpha(1)
+        view.emphasisApplied = nil
         return
     end
-    if isTarget == nil then
-        isTarget = DisplayText:SafeValue(UnitIsUnit(unit, "target"), false)
-    end
-    local scale, alpha = Appearance:GetEmphasis(
-        isTarget,
-        self.castingPlates[unit] ~= nil,
-        -- SetScale cannot consume secret values from addon execution.
-        DisplayText:SafeValue(
-            view.castNotInterruptible, not view.markerInterruptible
-        ),
-        Config.scale
-    )
+    if isTarget == nil then isTarget = safe(UnitIsUnit(unit, "target"), false) end
+    -- SetScale cannot take secret values from addon code.
+    local protected = safe(view.castNotInterruptible, not view.markerInterruptible)
+    local scale, alpha = UnitStyle:Emphasis(isTarget, self.castingPlates[unit] ~= nil, protected, Config.scale)
     view:SetScale(scale)
     view:SetAlpha(alpha)
     view.emphasisApplied = true
 end
 
-function Runtime:ApplySelectionVisuals(view, isTarget, isFocus)
-    local focusStyle = Appearance:GetFocusStyle(isFocus, isTarget)
-    local showBar = view.showHealthBar ~= false
-    local showTargetScratch = TargetIndicator:ShouldShowScratch(
-        isTarget,
-        Config.targetStyle
-    )
-    local scratchColor = Config.colors[
-        TargetIndicator:GetScratchColorKey(showTargetScratch)
-    ]
+-- Target and focus -------------------------------------------------------------------------
 
-    view:SetAlpha(focusStyle.alpha)
-    view.focusOverlay:SetVertexColor(
-        scratchColor[1],
-        scratchColor[2],
-        scratchColor[3],
-        scratchColor[4]
-    )
-    view.focusOverlay:SetAlpha(
-        showBar and (showTargetScratch and 1 or focusStyle.overlayAlpha) or 0
-    )
-    view.focusBorder:SetShown(
-        showBar and focusStyle.borderColorKey == "focus"
-    )
-    view.health:GetStatusBarTexture():SetDesaturated(
-        focusStyle.desaturated
-    )
-    TargetIndicator:Apply(view, isTarget)
-    view.healthMarker:SetShown(
-        showBar and FrameLayout:ShouldShowHealthMarker(isTarget)
-    )
+function Runtime:ApplySelectionVisuals(view, isTarget, isFocus)
+    local barShown = view.showHealthBar ~= false
+    local focusOnly = isFocus and not isTarget
+    -- One overlay texture serves both the target scratch and the dark focus shade.
+    local scratch = TargetMarks:Shows(isTarget, "scratch")
+    local shade = Config.colors[scratch and "targetScratchOverlay" or "focusOverlay"]
+    local shaded = scratch or (focusOnly and Config.darkFocusEnabled)
+
+    view:SetAlpha(1)
+    view.focusOverlay:SetVertexColor(shade[1], shade[2], shade[3], shade[4])
+    view.focusOverlay:SetAlpha(barShown and shaded and 1 or 0)
+    view.focusBorder:SetShown(barShown and focusOnly and Config.focusBorderEnabled and true or false)
+    view.health:GetStatusBarTexture():SetDesaturated(false)
+    TargetMarks:Draw(view, isTarget)
+    view.healthMarker:SetShown(barShown and isTarget)
 end
 
-function Runtime:UpdateSelectionIndicator(plateUnit, view)
-    local isTarget = DisplayText:SafeValue(UnitIsUnit(plateUnit, "target"), false)
-    local isFocus = DisplayText:SafeValue(UnitIsUnit(plateUnit, "focus"), false)
+function Runtime:UpdateSelectionIndicator(unit, view)
+    local isTarget = safe(UnitIsUnit(unit, "target"), false)
+    local isFocus = safe(UnitIsUnit(unit, "focus"), false)
     view.isTarget = isTarget
-    self:UpdatePlatePriority(plateUnit, view)
-    self:ApplyTargetHealthHeight(view, isTarget)
+    self:UpdatePlatePriority(unit, view)
     self:ApplySelectionVisuals(view, isTarget, isFocus)
-    self:UpdatePlateEmphasis(plateUnit, view, isTarget)
+    self:UpdatePlateEmphasis(unit, view, isTarget)
+    self:ApplyTargetHealthHeight(view, isTarget)
 end
 
 function Runtime:UpdateSelectionIndicators()
-    for plateUnit, view in pairs(self.activePlates) do
-        self:UpdateSelectionIndicator(plateUnit, view)
-    end
+    for unit, view in pairs(self.activePlates) do self:UpdateSelectionIndicator(unit, view) end
     self:UpdateHoverIndicators()
 end
 
+-- Mouseover --------------------------------------------------------------------------------
+
+-- The one view under the mouse that gets an outline; never the target or a bar-less plate.
+local function viewUnderMouse(self)
+    local plate = C_NamePlate and C_NamePlate.GetNamePlateForUnit and C_NamePlate.GetNamePlateForUnit("mouseover")
+    local view = plate and plate.PlateCanvasView
+    if not view or view.showHealthBar == false or self.activePlates[view.unit] ~= view then return nil end
+    if safe(UnitIsUnit(view.unit, "target"), false) then return nil end
+    return view
+end
+
 function Runtime:UpdateHoverIndicators()
-    local basePlate = C_NamePlate and C_NamePlate.GetNamePlateForUnit and
-        C_NamePlate.GetNamePlateForUnit("mouseover")
-    local view = basePlate and basePlate.PlateCanvasView
-    if view and (view.showHealthBar == false or self.activePlates[view.unit] ~= view or
-        DisplayText:SafeValue(UnitIsUnit(view.unit, "target"), false)) then
-        view = nil
-    end
-    if self.hoveredView == view then
-        return
-    end
-    if self.hoveredView then
-        self.hoveredView.hoverIndicator:SetShown(false)
-    end
+    local view = viewUnderMouse(self)
+    if self.hoveredView == view then return end
+    if self.hoveredView then self.hoveredView.hoverIndicator:SetShown(false) end
     if view then view.hoverIndicator:SetShown(true) end
     self.hoveredView = view
 end

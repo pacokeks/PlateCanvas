@@ -2,37 +2,35 @@
 ## Title: PlateCanvas
 ## Notes: PlateCanvas - Nameplates
 ## Author: Pascal
-## Version: 1.0.7
+## Version: 1.0.8
 ## IconTexture: Interface\AddOns\PlateCanvas\icon.png
 ## SavedVariables: PlateCanvasDB, PlateCanvasProfilesDB
 ## OptionalDeps: Questie
 
 Core\Identity.lua
-Core\Compatibility.lua
+Core\Client.lua
 Core\Config.lua
 Data\Preset.lua
 Data\ForeverPreset.lua
 Data\StandardProfile.lua
+Data\Designs\Designs.lua
+Data\Designs\Flat.lua
+Data\Designs\Soft.lua
+Settings\Schema.lua
 Settings\ColorSettings.lua
 Settings\FontSettings.lua
 Settings\TextSettings.lua
 Settings\PlateDimensions.lua
 Settings\PlateTypes.lua
-Logic\HealthFormat.lua
 Logic\DisplayText.lua
 Logic\FactionBadge.lua
-Logic\NpcClassification.lua
-Logic\TargetIndicator.lua
-Logic\RaidTargetIndicator.lua
-Logic\Appearance.lua
-Logic\FriendlyNameStyle.lua
-Logic\FrameLayout.lua
-Logic\CombatState.lua
-Logic\Interrupts.lua
-Logic\KickTracker.lua
-Logic\CastDuration.lua
-Logic\AuraDisplay.lua
-Logic\NameplateStacking.lua
+Logic\UnitStyle.lua
+Logic\TargetMarks.lua
+Logic\FriendlyNames.lua
+Logic\PlateGeometry.lua
+Logic\KickRules.lua
+Logic\AuraGroups.lua
+Logic\NameplateCVars.lua
 Data\ForeverEncounterData.lua
 Settings\Rules.lua
 Runtime\Runtime.lua

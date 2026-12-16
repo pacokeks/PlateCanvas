@@ -1,433 +1,308 @@
 local _, namespace = ...
 
--- Buff and debuff containers, aura buttons and pandemic highlights.
+-- Aura icons of a plate. Clients with native aura containers get three of them per
+-- plate (debuffs, buffs, crowd control) whose buttons Blizzard fills; elsewhere the
+-- plate's own icon frames are filled from the aura API out of combat.
 
 local Runtime = namespace.Runtime
 local Shared = namespace.RuntimeShared
 local Config = namespace.Config
-local AuraDisplay = namespace.AuraDisplay
-local CombatState = namespace.CombatState
-local Compatibility = namespace.Compatibility
+local AuraGroups = namespace.AuraGroups
+local Client = namespace.Client
 local DisplayText = namespace.DisplayText
 local PlateTypes = namespace.PlateTypes
 local Rules = namespace.Rules
-local getDebuffLayerScale = Shared.getDebuffLayerScale
-local canAccessValue = Shared.canAccessValue
-local supportsNativeAuraContainers = Shared.supportsNativeAuraContainers
-local createBorder = Shared.createBorder
-local getBuffSizeScale = Shared.getBuffSizeScale
+local edges = Shared.createBorder
+local readable = Shared.canAccessValue
+local buffScale = Shared.getBuffSizeScale
 
-local function initializeAuraButton(
-    auraButton,
-    border,
-    iconSize,
-    interaction,
-    fontSize,
-    textPresentation
-)
-    iconSize = iconSize or Config.auraIconSize
-    fontSize = fontSize or Config.auraFontSize
-    auraButton:SetSize(iconSize, iconSize)
-    interaction = interaction or {
-        enableMouse = AuraDisplay:ShouldEnableMouse(),
-        enableClicks = AuraDisplay:ShouldEnableMouse(),
-        hideTooltipInCombat = AuraDisplay:ShouldHideTooltipInCombat(),
-    }
-
-    auraButton:EnableMouse(interaction.enableMouse)
-    auraButton:EnableMouseMotion(interaction.enableMouse)
-    auraButton:SetMouseClickEnabled(interaction.enableClicks)
-    auraButton:SetMouseMotionEnabled(interaction.enableMouse)
-    auraButton:SetHideTooltipInCombat(
-        interaction.hideTooltipInCombat
-    )
-    if interaction.tooltipAnchor then
-        auraButton:SetTooltipAnchorPoint(
-            interaction.tooltipAnchor,
-            0,
-            0
-        )
-    end
-
-    auraButton.icon = auraButton:CreateTexture(nil, "ARTWORK")
-    auraButton.icon:SetAllPoints(auraButton)
-    auraButton.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    auraButton:SetIcon(auraButton.icon)
-
-    auraButton.cooldown = CreateFrame(
-        "Cooldown",
-        nil,
-        auraButton,
-        "CooldownFrameTemplate"
-    )
-    auraButton.cooldown:SetAllPoints(auraButton)
-    auraButton.cooldown:SetDrawBling(false)
-    auraButton.cooldown:SetDrawEdge(false)
-    auraButton.cooldown:SetHideCountdownNumbers(true)
-    auraButton.cooldown:SetReverse(
-        AuraDisplay:ShouldReverseCooldown()
-    )
-    auraButton:SetDurationCooldown(auraButton.cooldown)
-
-    textPresentation = textPresentation or {}
-    local textParent = auraButton
-
-    if textPresentation.aboveSwipe then
-        auraButton.bnpTextOverlay = CreateFrame("Frame", nil, auraButton)
-        auraButton.bnpTextOverlay:SetAllPoints(auraButton)
-        auraButton.bnpTextOverlay:SetFrameLevel(
-            AuraDisplay:GetTextOverlayFrameLevel(
-                auraButton.cooldown:GetFrameLevel()
-            )
-        )
-        textParent = auraButton.bnpTextOverlay
-    end
-
-    local textColor = textPresentation.color or Config.colors.auraTimer
-    auraButton.pandemicBaseColor = textColor
-    if auraButton.GetAuraInstance then
-        Runtime.pandemicButtons[auraButton] = true
-        if hooksecurefunc and auraButton.ClearAuraInstance then
-            hooksecurefunc(auraButton, "ClearAuraInstance", function(button)
-                Runtime:UpdatePandemicButton(button, nil, 0)
-            end)
-        end
-    end
-    local textFont = textPresentation.font or Config.font
-    local textFontFlags = textPresentation.fontFlags or "OUTLINE"
-
-    auraButton.durationText = textParent:CreateFontString(nil, "OVERLAY")
-    auraButton.durationText:SetFont(
-        textFont,
-        fontSize,
-        textFontFlags
-    )
-    auraButton.durationText:SetPoint("CENTER", auraButton, "CENTER")
-    auraButton.durationText:SetTextColor(
-        textColor[1],
-        textColor[2],
-        textColor[3],
-        textColor[4]
-    )
-    auraButton:SetDurationText(auraButton.durationText, {
-        textFormatter = Runtime.auraTimeFormatter,
-    })
-
-    auraButton.countText = textParent:CreateFontString(nil, "OVERLAY")
-    auraButton.countText:SetFont(
-        Config.font,
-        fontSize,
-        "OUTLINE"
-    )
-    auraButton.countText:SetPoint("BOTTOMRIGHT", auraButton, "BOTTOMRIGHT")
-    auraButton:SetApplicationCount(auraButton.countText)
-    border = border or {}
-    createBorder(auraButton, border.thickness, border.color)
+local function safe(value, fallback)
+    return DisplayText:SafeValue(value, fallback)
 end
 
-function Runtime:UpdatePandemicButton(button, data, now)
-    local spell, duration, expiration
-    data = DisplayText:SafeValue(data, nil)
-    if data and canAccessValue(data) then
-        spell = DisplayText:SafeValue(data.spellId, nil)
-        duration = DisplayText:SafeValue(data.duration, nil)
-        expiration = DisplayText:SafeValue(data.expirationTime, nil)
+-- Aura buttons -----------------------------------------------------------------------------
+
+-- Debuff buttons ignore the mouse.
+local NO_MOUSE = {enableMouse = false, enableClicks = false, hideTooltipInCombat = true}
+
+local function setUpMouse(button, mouse)
+    button:EnableMouse(mouse.enableMouse)
+    button:EnableMouseMotion(mouse.enableMouse)
+    button:SetMouseClickEnabled(mouse.enableClicks)
+    button:SetMouseMotionEnabled(mouse.enableMouse)
+    button:SetHideTooltipInCombat(mouse.hideTooltipInCombat)
+    if mouse.tooltipAnchor then button:SetTooltipAnchorPoint(mouse.tooltipAnchor, 0, 0) end
+end
+
+-- Buttons of native containers register for pandemic highlights; Blizzard clears
+-- them when the aura goes away, and the highlight has to go with it.
+local function watchPandemic(button)
+    if not button.GetAuraInstance then return end
+    Runtime.pandemicButtons[button] = true
+    if hooksecurefunc and button.ClearAuraInstance then
+        hooksecurefunc(button, "ClearAuraInstance", function(cleared)
+            Runtime:UpdatePandemicButton(cleared, nil, 0)
+        end)
     end
+end
+
+-- look: size, fontSize, border, mouse and text (font, fontFlags, color, aboveSwipe).
+local function setUpButton(button, look)
+    local size = look.size or Config.auraIconSize
+    local fontSize = look.fontSize or Config.auraFontSize
+    local text = look.text or {}
+    button:SetSize(size, size)
+    setUpMouse(button, look.mouse or NO_MOUSE)
+
+    local icon = button:CreateTexture(nil, "ARTWORK")
+    icon:SetAllPoints(button)
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    button.icon = icon
+    button:SetIcon(icon)
+
+    local cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+    cooldown:SetAllPoints(button)
+    cooldown:SetDrawBling(false)
+    cooldown:SetDrawEdge(false)
+    cooldown:SetHideCountdownNumbers(true)
+    cooldown:SetReverse(true)
+    button.cooldown = cooldown
+    button:SetDurationCooldown(cooldown)
+
+    -- Texts above the swipe sit on their own frame over the cooldown.
+    local textHost = button
+    if text.aboveSwipe then
+        textHost = CreateFrame("Frame", nil, button)
+        textHost:SetAllPoints(button)
+        textHost:SetFrameLevel(cooldown:GetFrameLevel() + 1)
+        button.timerOverlay = textHost
+    end
+
+    local color = text.color or Config.colors.auraTimer
+    button.pandemicBaseColor = color
+    watchPandemic(button)
+
+    local timer = textHost:CreateFontString(nil, "OVERLAY")
+    timer:SetFont(text.font or Config.font, fontSize, text.fontFlags or "OUTLINE")
+    timer:SetPoint("CENTER", button, "CENTER")
+    timer:SetTextColor(color[1], color[2], color[3], color[4])
+    button.durationText = timer
+    button:SetDurationText(timer, {textFormatter = Runtime.auraTimeFormatter})
+
+    local stacks = textHost:CreateFontString(nil, "OVERLAY")
+    stacks:SetFont(Config.font, fontSize, "OUTLINE")
+    stacks:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT")
+    button.countText = stacks
+    button:SetApplicationCount(stacks)
+
+    local border = look.border or {}
+    edges(button, border.thickness, border.color)
+end
+
+local function debuffButton(button)
+    local size = AuraGroups:DebuffSize()
+    local text = AuraGroups:TimerText()
+    text.aboveSwipe = true
+    text.color = Config.colors.debuffTimer
+    setUpButton(button, {size = size.iconSize, fontSize = size.fontSize, text = text})
+end
+
+local function buffButton(border)
+    return function(button)
+        setUpButton(button, {border = border, size = Config.auraIconSize,
+            mouse = AuraGroups:BuffInteraction(), text = AuraGroups:BuffTimerText()})
+    end
+end
+
+local importantButton = buffButton(AuraGroups.borders.important)
+local purgeableButton = buffButton(AuraGroups.borders.purgeable)
+local crowdControlButton = buffButton(AuraGroups.borders.crowdControl)
+
+-- Pandemic highlight -------------------------------------------------------------------------
+
+local function pandemicFields(data)
+    data = safe(data, nil)
+    if not (data and readable(data)) then return end
+    return safe(data.spellId, nil), safe(data.duration, nil), safe(data.expirationTime, nil)
+end
+
+local function remainingText(remaining)
+    if not remaining then return "" end
+    if remaining < 10 then return string.format("%.1f", remaining) end
+    return tostring(math.floor(remaining))
+end
+
+-- Marks an aura that can be refreshed without losing time: a pulsing edge and a timer
+-- in the pandemic color. Buttons without a timer of their own get one.
+function Runtime:UpdatePandemicButton(button, data, now)
+    local spell, duration, expiration = pandemicFields(data)
     local remaining, active = Rules:GetPandemicTime(spell, duration, expiration, now)
     if active and not button.pandemicEdge then
-        local edge = CreateFrame("Frame", nil, button)
-        edge:SetAllPoints()
-        edge:SetFrameLevel(button:GetFrameLevel() + 5)
-        edge.segments = createBorder(edge, 2, Rules.appearance.auraedge)
-        button.pandemicEdge = edge
+        local frame = CreateFrame("Frame", nil, button)
+        frame:SetAllPoints()
+        frame:SetFrameLevel(button:GetFrameLevel() + 5)
+        frame.segments = edges(frame, 2, Rules.appearance.auraedge)
+        button.pandemicEdge = frame
     end
-    if button.pandemicEdge then
-        button.pandemicEdge:SetShown(active == true)
+    local edge = button.pandemicEdge
+    if edge then
+        edge:SetShown(active == true)
         if active then
-            button.pandemicEdge:SetAlpha(0.8 + 0.2 * math.sin(now * math.pi * 2))
-        end
-        local color = Rules.appearance.auraedge
-        if active and color ~= button.pandemicEdge.color then
-            for _, edge in ipairs(button.pandemicEdge.segments) do edge:SetColorTexture(unpack(color)) end
-            button.pandemicEdge.color = color
+            -- One pulse per second.
+            edge:SetAlpha(0.8 + 0.2 * math.sin(now * math.pi * 2))
+            local color = Rules.appearance.auraedge
+            if color ~= edge.color then
+                for _, segment in ipairs(edge.segments) do segment:SetColorTexture(unpack(color)) end
+                edge.color = color
+            end
         end
     end
+
     if remaining and not button.durationText then
-        button.durationText = button:CreateFontString(nil, "OVERLAY")
-        button.durationText:SetFont(Config.font, Config.auraFontSize or 10, "OUTLINE")
-        button.durationText:SetPoint("CENTER")
+        local timer = button:CreateFontString(nil, "OVERLAY")
+        timer:SetFont(Config.font, Config.auraFontSize or 10, "OUTLINE")
+        timer:SetPoint("CENTER")
+        button.durationText = timer
         button.pandemicBaseColor = Config.colors.debuffTimer
         button.pandemicOwnTimer = true
     end
-    if button.durationText and (active or button.pandemicActive or button.pandemicOwnTimer) then
+    local timer = button.durationText
+    if timer and (active or button.pandemicActive or button.pandemicOwnTimer) then
         local color = active and Rules.appearance.auratimer or button.pandemicBaseColor
         if color ~= button.pandemicTimerColor then
-            button.durationText:SetTextColor(unpack(color))
+            timer:SetTextColor(unpack(color))
             button.pandemicTimerColor = color
         end
-        if button.pandemicOwnTimer then
-            button.durationText:SetText(remaining and (remaining < 10 and string.format("%.1f", remaining)
-                or tostring(math.floor(remaining))) or "")
-        end
+        if button.pandemicOwnTimer then timer:SetText(remainingText(remaining)) end
     end
     button.pandemicActive = active
 end
 
-local function initializeDebuffButton(auraButton)
-    local layout = AuraDisplay:GetDebuffLayout(Config)
-    local textPresentation =
-        AuraDisplay:GetBoldTimerPresentation(Config)
+-- Native containers --------------------------------------------------------------------------
 
-    textPresentation.aboveSwipe = true
-    textPresentation.color = Config.colors.debuffTimer
-
-    initializeAuraButton(
-        auraButton,
-        nil,
-        layout.iconSize,
-        nil,
-        layout.fontSize,
-        textPresentation
-    )
-end
-
-local function initializeImportantBuffButton(auraButton)
-    initializeAuraButton(
-        auraButton,
-        AuraDisplay:GetImportantBuffBorder(),
-        AuraDisplay:GetImportantBuffIconSize(Config.auraIconSize),
-        AuraDisplay:GetImportantBuffInteraction(),
-        nil,
-        AuraDisplay:GetRightAuraTimerPresentation(Config)
-    )
-end
-
-local function initializeCrowdControlButton(auraButton)
-    initializeAuraButton(
-        auraButton,
-        AuraDisplay:GetCrowdControlBorder(),
-        AuraDisplay:GetImportantBuffIconSize(Config.auraIconSize),
-        AuraDisplay:GetImportantBuffInteraction(),
-        nil,
-        AuraDisplay:GetRightAuraTimerPresentation(Config)
-    )
-end
-
-local function initializePurgeableBuffButton(auraButton)
-    initializeAuraButton(
-        auraButton,
-        AuraDisplay:GetPurgeableBuffBorder(),
-        AuraDisplay:GetImportantBuffIconSize(Config.auraIconSize),
-        AuraDisplay:GetImportantBuffInteraction(),
-        nil,
-        AuraDisplay:GetRightAuraTimerPresentation(Config)
-    )
-end
-
-function Runtime:BuildAuraGroupOptions(
-    group,
-    expirationSort,
-    normalDirection,
-    reverseDirection,
-    defaultInitializer,
-    defaultIconSize,
-    defaultIconSpacing
-)
-    local options = AuraDisplay:GetGroupOptions({
-        iconSize = group.iconSize or defaultIconSize or
-            Config.auraIconSize,
-        iconSpacing = group.iconSpacing or defaultIconSpacing or
-            Config.auraIconSpacing,
+local function groupOptions(group, box)
+    local options = AuraGroups:ContainerOptions({
+        iconSize = group.iconSize or box.iconSize or Config.auraIconSize,
+        iconSpacing = group.iconSpacing or box.iconSpacing or Config.auraIconSpacing,
         maxCount = group.maxFrameCount or Config.auraMaxCount,
     })
-
-    if group.candidateFilters then
+    -- Only groups that ask for it keep the list of always hidden spells.
+    if group.candidateFilters or not group.excludeSpellIDs then
         options.candidateFilters = group.candidateFilters
-    elseif not group.excludeSpellIDs then
-        options.candidateFilters = nil
     end
-
-    options.sortMethod = expirationSort or
-        AuraContainerSortMethod.Expiration
-    normalDirection = normalDirection or
+    options.sortMethod = AuraContainerSortMethod.Expiration
+    -- Groups that keep the longest copy sort it first.
+    options.sortDirection = group.keepLongest and AuraContainerSortDirection.Reverse or
         AuraContainerSortDirection.Normal
-    reverseDirection = reverseDirection or
-        AuraContainerSortDirection.Reverse
-    options.sortDirection = group.keepLongest and
-        reverseDirection or normalDirection
-    options.initializeFrame = group.initializeFrame or
-        defaultInitializer or initializeAuraButton
-
+    options.initializeFrame = group.initializeFrame or box.initialize
     return options
 end
 
-local function createNativeAuraContainer(
-    layer,
-    anchor,
-    unit,
-    groups,
-    maximumLineSize,
-    defaultInitializer,
-    defaultIconSize,
-    defaultIconSpacing,
-    horizontalOffset
-)
-    local container = CreateFrame(
-        "AuraContainer",
-        nil,
-        layer,
-        "CustomAuraContainerTemplate"
-    )
-
-    container:SetFrameLevel(layer:GetFrameLevel())
+-- box: layer, anchor, groups, lineSize and the defaults initialize, iconSize, iconSpacing.
+local function nativeContainer(box, unit)
+    local container = CreateFrame("AuraContainer", nil, box.layer, "CustomAuraContainerTemplate")
+    local point = box.anchor.itemPoint
+    container:SetFrameLevel(box.layer:GetFrameLevel())
     container:SetSize(1, 1)
-    container:SetPoint(
-        anchor.itemPoint,
-        layer,
-        anchor.itemPoint,
-        horizontalOffset or 0,
-        0
-    )
-
-    for _, group in ipairs(groups) do
-        local options = Runtime:BuildAuraGroupOptions(
-            group,
-            nil,
-            nil,
-            nil,
-            defaultInitializer,
-            defaultIconSize,
-            defaultIconSpacing
-        )
-
+    container:SetPoint(point, box.layer, point, 0, 0)
+    for _, group in ipairs(box.groups) do
+        local options = groupOptions(group, box)
         container:AddAuraGroup(group.key, group.filter, options)
         container:SetAuraGroupLayout(group.key, options.layout)
     end
-
-    container:SetFlowLayoutAnchorPoint(anchor.itemPoint)
-    container:SetFlowLayoutGrowthDirection(
-        AnchorUtil.FlowDirection[anchor.flowDirection],
-        AnchorUtil.FlowDirection.Up
-    )
-    container:SetFlowLayoutMaximumLineSize(maximumLineSize)
+    container:SetFlowLayoutAnchorPoint(point)
+    container:SetFlowLayoutGrowthDirection(AnchorUtil.FlowDirection[box.anchor.flowDirection],
+        AnchorUtil.FlowDirection.Up)
+    container:SetFlowLayoutMaximumLineSize(box.lineSize)
     container:SetEnabled(true)
     container:SetUnit(unit)
-
     return container
 end
 
-function Runtime:CreateNativeAuraContainers(view, unit)
-    if (not self:ShouldShowPlateAura(view, "showBuffs") and
-        not self:ShouldShowPlateAura(view, "showDebuffs") and
-        AuraDisplay:GetDispelMode(Config, view) == "off") or not supportsNativeAuraContainers() then
-        return
-    end
-
-    if view.auraContainer and view.importantBuffContainer and
-        view.crowdControlContainer then
-        view.auraContainer:SetUnit(unit)
-        view.auraContainer:SetEnabled(true)
-        view.importantBuffContainer:SetUnit(unit)
-        view.importantBuffContainer:SetEnabled(true)
-        view.crowdControlContainer:SetUnit(unit)
-        view.crowdControlContainer:SetEnabled(true)
-        Runtime:ApplyAuraVisibility(view)
-        Runtime:ApplyBuffSizeToView(view)
-        return
-    end
-
-    local debuffLayout = AuraDisplay:GetDebuffLayout(Config)
-    local groupOptions = {
-        iconSize = debuffLayout.iconSize,
-        iconSpacing = debuffLayout.iconSpacing,
-        maxCount = Config.auraMaxCount,
-    }
-    local debuffOptions = AuraDisplay:GetGroupOptions(groupOptions)
-
-    view.auraContainer = createNativeAuraContainer(
-        view.auraLayer,
-        view.auraAnchor,
-        unit,
-        AuraDisplay:GetPlayerDebuffGroups(),
-        debuffOptions.layout.maximumLineSize,
-        initializeDebuffButton,
-        debuffLayout.iconSize,
-        debuffLayout.iconSpacing
-    )
-
-    local importantBuffIconSize =
-        AuraDisplay:GetImportantBuffIconSize(Config.auraIconSize)
-    local buffGroups, crowdControlGroups = {}, {}
-    view.buffScaleLayer = CreateFrame("Frame", nil, view.importantBuffLayer,
-        "DisableUntrustedLayoutScriptsTemplate")
-    view.buffScaleLayer:SetSize(1, 1)
-    view.buffScaleLayer:SetPoint("LEFT", view.importantBuffLayer, "LEFT",
-        Config.auraIconSize + Config.auraIconSpacing, 0)
-    view.buffScaleLayer:SetScale(getBuffSizeScale(view))
-
-    for _, group in ipairs(AuraDisplay:GetRightAuraGroups()) do
-        local initializeFrame = initializeImportantBuffButton
-
+-- Buff groups split into the buff line and the crowd control line, each group with
+-- the button look of its kind.
+local function buffLines()
+    local buffs, crowdControl = {}, {}
+    for _, group in ipairs(AuraGroups.buffGroups) do
+        local line, initialize = buffs, importantButton
         if group.purgeable then
-            initializeFrame = initializePurgeableBuffButton
+            initialize = purgeableButton
         elseif group.crowdControl then
-            initializeFrame = initializeCrowdControlButton
+            line, initialize = crowdControl, crowdControlButton
         end
-
-        local groups = group.crowdControl and crowdControlGroups or buffGroups
-        groups[#groups + 1] = {
-            key = group.key,
-            filter = group.filter,
-            candidateFilters = group.candidateFilters,
-            maxFrameCount = group.maxFrameCount,
-            keepLongest = group.keepLongest,
-            iconSize = importantBuffIconSize,
-            initializeFrame = initializeFrame,
+        line[#line + 1] = {
+            key = group.key, filter = group.filter, candidateFilters = group.candidateFilters,
+            maxFrameCount = group.maxFrameCount, keepLongest = group.keepLongest,
+            iconSize = Config.auraIconSize, initializeFrame = initialize,
         }
     end
-
-    local importantBuffOptions = {
-        iconSize = importantBuffIconSize,
-        iconSpacing = Config.auraIconSpacing,
-        maxCount = Config.auraMaxCount,
-    }
-
-    view.importantBuffContainer = createNativeAuraContainer(
-        view.buffScaleLayer,
-        view.importantBuffAnchor,
-        unit,
-        buffGroups,
-        AuraDisplay:GetRightAuraMaximumLineSize(importantBuffOptions),
-        nil,
-        nil,
-        nil,
-        0
-    )
-    view.crowdControlContainer = createNativeAuraContainer(
-        view.importantBuffLayer, view.importantBuffAnchor, unit,
-        crowdControlGroups,
-        AuraDisplay:GetRightAuraMaximumLineSize(importantBuffOptions),
-        nil, nil, nil, 0
-    )
-    self:ApplyAuraPositions(view)
-    Runtime:ApplyAuraVisibility(view)
-    Runtime:ApplyBuffSizeToView(view)
+    return buffs, crowdControl
 end
 
-function Runtime:ApplyAuraPositions(view)
-    local buffs = Config.textOffsets.buffs or {x = 0, y = 0}
-    local debuffs = Config.textOffsets.debuffs or {x = 0, y = 0}
-    local function place(layer, anchor, offset)
-        layer:ClearAllPoints()
-        layer:SetPoint(anchor.layerPoint, view.healthForeground, anchor.platePoint,
-            anchor.x + offset.x, anchor.y + offset.y)
+local CONTAINERS = {"auraContainer", "importantBuffContainer", "crowdControlContainer"}
+
+function Runtime:CreateNativeAuraContainers(view, unit)
+    if not Shared.supportsNativeAuraContainers() then return end
+    if not self:ShouldShowPlateAura(view, "showBuffs") and not self:ShouldShowPlateAura(view, "showDebuffs")
+        and AuraGroups:DispelMode(view) == "off" then
+        return
     end
-    place(view.importantBuffLayer, view.importantBuffAnchor, buffs)
-    place(view.auraLayer, view.auraAnchor, debuffs)
+
+    if view.auraContainer and view.importantBuffContainer and view.crowdControlContainer then
+        for _, key in ipairs(CONTAINERS) do
+            view[key]:SetUnit(unit)
+            view[key]:SetEnabled(true)
+        end
+        self:ApplyAuraVisibility(view)
+        self:ApplyBuffSizeToView(view)
+        return
+    end
+
+    local debuff = AuraGroups:DebuffSize()
+    view.auraContainer = nativeContainer({
+        layer = view.auraLayer, anchor = view.auraAnchor, groups = AuraGroups.debuffGroups,
+        lineSize = AuraGroups:ContainerOptions({iconSize = debuff.iconSize, iconSpacing = debuff.iconSpacing,
+            maxCount = Config.auraMaxCount}).layout.maximumLineSize,
+        initialize = debuffButton, iconSize = debuff.iconSize, iconSpacing = debuff.iconSpacing,
+    }, unit)
+
+    -- Buff buttons belong to Blizzard once set up, so the buff size scales this frame.
+    local scaled = CreateFrame("Frame", nil, view.importantBuffLayer, "DisableUntrustedLayoutScriptsTemplate")
+    scaled:SetSize(1, 1)
+    scaled:SetPoint("LEFT", view.importantBuffLayer, "LEFT", Config.auraIconSize + Config.auraIconSpacing, 0)
+    scaled:SetScale(buffScale(view))
+    view.buffScaleLayer = scaled
+
+    local buffs, crowdControl = buffLines()
+    local lineSize = AuraGroups:BuffLineSize({iconSize = Config.auraIconSize,
+        iconSpacing = Config.auraIconSpacing, maxCount = Config.auraMaxCount})
+    view.importantBuffContainer = nativeContainer({layer = scaled, anchor = view.importantBuffAnchor,
+        groups = buffs, lineSize = lineSize}, unit)
+    view.crowdControlContainer = nativeContainer({layer = view.importantBuffLayer,
+        anchor = view.importantBuffAnchor, groups = crowdControl, lineSize = lineSize}, unit)
+
+    self:ApplyAuraPositions(view)
+    self:ApplyAuraVisibility(view)
+    self:ApplyBuffSizeToView(view)
+end
+
+local NO_OFFSET = {x = 0, y = 0}
+
+function Runtime:ApplyAuraPositions(view)
+    local front = view.healthForeground
+    local buffs = Config.textOffsets.buffs or NO_OFFSET
+    local debuffs = Config.textOffsets.debuffs or NO_OFFSET
+    for layer, place in pairs({[view.importantBuffLayer] = {view.importantBuffAnchor, buffs},
+        [view.auraLayer] = {view.auraAnchor, debuffs}}) do
+        local anchor, offset = place[1], place[2]
+        layer:ClearAllPoints()
+        layer:SetPoint(anchor.layerPoint, front, anchor.platePoint, anchor.x + offset.x, anchor.y + offset.y)
+    end
     if view.kickIndicator then
         view.kickIndicator:ClearAllPoints()
-        view.kickIndicator:SetPoint("LEFT", view.healthForeground, "RIGHT", view.importantBuffAnchor.x, 0)
+        view.kickIndicator:SetPoint("LEFT", front, "RIGHT", view.importantBuffAnchor.x, 0)
     end
+    -- Crowd control follows the buffs but moves with the debuff offset.
     if view.crowdControlContainer then
         view.crowdControlContainer:ClearAllPoints()
         view.crowdControlContainer:SetPoint("LEFT", view.importantBuffContainer, "RIGHT",
@@ -439,35 +314,31 @@ function Runtime:ShouldShowPlateAura(view, key)
     return PlateTypes:ShowsAura(view, key, view.showHealthBar ~= false)
 end
 
+-- Groups are switched on and off through their frame limit.
+local function setLimit(container, group, enabled)
+    container:SetAuraGroupMaxFrameCount(group.key, enabled and (group.maxFrameCount or Config.auraMaxCount) or 0)
+end
+
 function Runtime:ApplyAuraVisibility(view)
-    local showDebuffs = self:ShouldShowPlateAura(view, "showDebuffs")
-    local showBuffs = self:ShouldShowPlateAura(view, "showBuffs")
+    local debuffs = self:ShouldShowPlateAura(view, "showDebuffs")
+    local buffs = self:ShouldShowPlateAura(view, "showBuffs")
     local friendlyPlayer = view.friendlyPlayer == true
-    local dispelMode = AuraDisplay:GetDispelMode(Config, view)
-    for _, group in ipairs(AuraDisplay:GetPlayerDebuffGroups()) do
-        local maximum = group.maxFrameCount or Config.auraMaxCount
-        local enabled = showDebuffs and friendlyPlayer == (group.friendlyPlayer == true)
-        view.auraContainer:SetAuraGroupMaxFrameCount(
-            group.key, enabled and maximum or 0
-        )
+    local dispelMode = AuraGroups:DispelMode(view)
+    -- Friendly players and everyone else have separate groups.
+    local function forThisUnit(group) return friendlyPlayer == (group.friendlyPlayer == true) end
+
+    for _, group in ipairs(AuraGroups.debuffGroups) do
+        setLimit(view.auraContainer, group, debuffs and forThisUnit(group))
     end
-    for _, group in ipairs(AuraDisplay:GetRightAuraGroups()) do
-        local enabled = showBuffs
-        local container = view.importantBuffContainer
-        if group.crowdControl then
-            enabled = showDebuffs
-            container = view.crowdControlContainer
-        end
-        enabled = enabled and friendlyPlayer == (group.friendlyPlayer == true)
+    for _, group in ipairs(AuraGroups.buffGroups) do
+        local enabled
         if group.purgeable then
             enabled = dispelMode == group.dispelMode
-        elseif group.dispelMode then
-            enabled = enabled and dispelMode == group.dispelMode
+        else
+            enabled = (group.crowdControl and debuffs or not group.crowdControl and buffs) and forThisUnit(group)
+            if group.dispelMode then enabled = enabled and dispelMode == group.dispelMode end
         end
-        local maximum = group.maxFrameCount or Config.auraMaxCount
-        container:SetAuraGroupMaxFrameCount(
-            group.key, enabled and maximum or 0
-        )
+        setLimit(group.crowdControl and view.crowdControlContainer or view.importantBuffContainer, group, enabled)
     end
 end
 
@@ -483,121 +354,101 @@ function Runtime:ApplyAuraSettings()
     end
 end
 
-function Runtime:UpdateAuras(unit)
-    local view = self.activePlates[unit]
+-- Own icon frames ---------------------------------------------------------------------------
 
-    if not view or not C_UnitAuras then
-        return
-    end
+local function clearIcon(self, aura)
+    aura.pandemicData = nil
+    self:UpdatePandemicButton(aura, nil, 0)
+    aura:Hide()
+end
 
-    if view.auraContainer then
-        return
-    end
-
-    local inCombat = InCombatLockdown and InCombatLockdown()
-
-    local showRegularAuras = CombatState:CanReadAuras(inCombat)
-    local showReadablePandemic = not showRegularAuras and Rules.appearance.pandemic and
-        Compatibility:GetCurrentFlavor() == "forever"
-    local dispelMode = AuraDisplay:GetDispelMode(Config, view)
-    if not showRegularAuras and not showReadablePandemic and dispelMode == "off" then
-        for _, aura in ipairs(view.auras) do
-            aura.pandemicData = nil
-            self:UpdatePandemicButton(aura, nil, 0)
-            aura:Hide()
-        end
-
-        return
-    end
-
-    local shown = 0
-    local layout = AuraDisplay:GetDebuffLayout(Config)
+-- The aura lists read in order: dispellable buffs, other buffs, debuffs.
+local function readPasses(self, view, dispelMode, outOfCombat)
     local passes = {}
     if dispelMode ~= "off" then
-        passes[#passes + 1] = {
-            filter = dispelMode == "own" and AuraDisplay:GetPlayerDispelFilter() or "HELPFUL",
-            helpful = true, dispels = true,
-        }
+        passes[#passes + 1] = {helpful = true, dispels = true,
+            filter = dispelMode == "own" and AuraGroups.ownDispelFilter or "HELPFUL"}
     end
-    if showRegularAuras and self:ShouldShowPlateAura(view, "showBuffs") then
-        passes[#passes + 1] = {
-            filter = dispelMode == "own" and "HELPFUL|!RAID_PLAYER_DISPELLABLE" or "HELPFUL",
-            helpful = true,
-        }
+    if outOfCombat and self:ShouldShowPlateAura(view, "showBuffs") then
+        passes[#passes + 1] = {helpful = true,
+            filter = dispelMode == "own" and "HELPFUL|!RAID_PLAYER_DISPELLABLE" or "HELPFUL"}
     end
-    if self:ShouldShowPlateAura(view, "showDebuffs") then
-        passes[#passes + 1] = {filter = "HARMFUL"}
-    end
+    if self:ShouldShowPlateAura(view, "showDebuffs") then passes[#passes + 1] = {filter = "HARMFUL"} end
+    return passes
+end
 
-    local dispelsShown = 0
-    for _, pass in ipairs(passes) do
+-- Fills the plate's icon frames and returns how many are shown.
+local function fillIcons(self, view, unit, dispelMode, outOfCombat, pandemicOnly)
+    local size = AuraGroups:DebuffSize()
+    local shown, dispels = 0, 0
+    for _, pass in ipairs(readPasses(self, view, dispelMode, outOfCombat)) do
         local helpful = pass.helpful
         local anchor = helpful and view.importantBuffAnchor or view.auraAnchor
         local layer = helpful and view.importantBuffLayer or view.auraLayer
-        local scale = helpful and getBuffSizeScale(view) or 1
-        local step = helpful and 1 or anchor.horizontalStep
-        local spacing = (layout.iconSize + layout.iconSpacing) * scale
-        local horizontalOffset = helpful and dispelsShown * spacing or 0
-        local limit = math.min(#view.auras, Config.auraMaxCount + (view.friendlyPlayer and shown or dispelsShown))
+        local scale = helpful and buffScale(view) or 1
+        local direction = helpful and 1 or anchor.horizontalStep
+        local stride = (size.iconSize + size.iconSpacing) * scale
+        -- Buffs continue after the dispellable ones already shown.
+        local x = helpful and dispels * stride or 0
+        -- Friendly players get the full count per pass, others on top of their dispels.
+        local limit = math.min(#view.auras, Config.auraMaxCount + (view.friendlyPlayer and shown or dispels))
         for index = 1, 40 do
             if shown >= limit then break end
-            local ok, rawAura = pcall(C_UnitAuras.GetAuraDataByIndex, unit, index, pass.filter)
-            if not ok or type(rawAura) == "nil" then break end
-            local auraData = DisplayText:SafeValue(rawAura, nil)
-            if auraData and not canAccessValue(auraData) then auraData = nil end
-            local spell = auraData and DisplayText:SafeValue(auraData.spellId, nil)
-            local tracked = namespace.auraRules[spell] or Rules:GetAura(spell)
-            local mine = auraData and DisplayText:SafeValue(auraData.isFromPlayerOrPlayerPet, false)
-            local pandemic = Rules.pandemic[spell] and (not helpful and mine)
-            local dispellable = helpful and dispelMode == "all" and auraData and
-                AuraDisplay:IsEnemyDispelType(DisplayText:SafeValue(auraData.dispelName, nil))
-            local showDispel = pass.dispels and (dispelMode == "own" or dispellable)
-            local showRegular = not pass.dispels and not dispellable and
-                (showRegularAuras and (view.friendlyPlayer or tracked or (not helpful and mine))
-                or showReadablePandemic and pandemic)
-            if auraData and (showDispel or showRegular) then
+            local ok, raw = pcall(C_UnitAuras.GetAuraDataByIndex, unit, index, pass.filter)
+            if not ok or type(raw) == "nil" then break end
+            local data = safe(raw, nil)
+            if data and not readable(data) then data = nil end
+            local spell = data and safe(data.spellId, nil)
+            local mine = data and safe(data.isFromPlayerOrPlayerPet, false)
+            local dispellable = helpful and dispelMode == "all" and data and
+                AuraGroups:IsEnemyDispel(safe(data.dispelName, nil))
+            local asDispel = pass.dispels and (dispelMode == "own" or dispellable)
+            local asAura = not pass.dispels and not dispellable and (
+                outOfCombat and (view.friendlyPlayer or namespace.auraRules[spell] or Rules.auras[spell]
+                    or (not helpful and mine))
+                or pandemicOnly and Rules.pandemic[spell] and (not helpful and mine))
+            if data and (asDispel or asAura) then
                 shown = shown + 1
-                if showDispel then dispelsShown = dispelsShown + 1 end
+                if asDispel then dispels = dispels + 1 end
                 local aura = view.auras[shown]
-                aura.pandemicData = Rules.pandemic[spell] and auraData or nil
+                aura.pandemicData = Rules.pandemic[spell] and data or nil
                 self:UpdatePandemicButton(aura, aura.pandemicData, GetTime and GetTime() or 0)
                 aura:SetParent(layer)
                 aura:SetScale(scale)
                 aura:ClearAllPoints()
-                aura:SetPoint(
-                    anchor.itemPoint, layer, anchor.itemPoint,
-                    horizontalOffset * step / scale, 0
-                )
-                horizontalOffset = horizontalOffset + spacing
-                aura.icon:SetTexture(DisplayText:SafeValue(auraData.icon, nil))
-                if showDispel and not aura.dispelBorder then
-                    local border = AuraDisplay:GetPurgeableBuffBorder()
-                    aura.dispelBorder = createBorder(aura, border.thickness, border.color)
+                aura:SetPoint(anchor.itemPoint, layer, anchor.itemPoint, x * direction / scale, 0)
+                x = x + stride
+                aura.icon:SetTexture(safe(data.icon, nil))
+                if asDispel and not aura.dispelBorder then
+                    local border = AuraGroups.borders.purgeable
+                    aura.dispelBorder = edges(aura, border.thickness, border.color)
                 end
-                if aura.dispelBorder then
-                    for _, edge in ipairs(aura.dispelBorder) do
-                        edge:SetShown(showDispel == true)
-                    end
-                end
-                local stacks = DisplayText:SafeValue(auraData.applications, 0)
+                for _, edge in ipairs(aura.dispelBorder or {}) do edge:SetShown(asDispel == true) end
+                local stacks = safe(data.applications, 0)
                 aura.count:SetText(stacks > 1 and stacks or "")
                 aura:Show()
             end
         end
     end
+    return shown
+end
 
-    for index = shown + 1, #view.auras do
-        local aura = view.auras[index]
-        aura.pandemicData = nil
-        self:UpdatePandemicButton(aura, nil, 0)
-        aura:Hide()
+function Runtime:UpdateAuras(unit)
+    local view = self.activePlates[unit]
+    if not view or not C_UnitAuras or view.auraContainer then return end
+    -- Aura data is readable only out of combat; Forever still shows pandemic timers.
+    local outOfCombat = not (InCombatLockdown and InCombatLockdown())
+    local pandemicOnly = not outOfCombat and Rules.appearance.pandemic and Client:Flavor() == "forever"
+    local dispelMode = AuraGroups:DispelMode(view)
+    local shown = 0
+    if outOfCombat or pandemicOnly or dispelMode ~= "off" then
+        shown = fillIcons(self, view, unit, dispelMode, outOfCombat, pandemicOnly)
     end
+    for index = shown + 1, #view.auras do clearIcon(self, view.auras[index]) end
 end
 
 function Runtime:ApplyBuffSizeToView(view)
-    -- Native aura buttons are forbidden after their initializer returns.
-    -- Scale the addon-owned parent so Blizzard can retain button ownership.
-    view.buffScaleLayer:SetScale(getBuffSizeScale(view))
+    view.buffScaleLayer:SetScale(buffScale(view))
 end
 
 function Runtime:ApplyBuffSize()
@@ -612,9 +463,7 @@ end
 
 function Runtime:ApplyDebuffSize()
     for unit, view in pairs(self.activePlates) do
-        view.auraLayer:SetScale(getDebuffLayerScale(view))
-        if view.auras and not view.auraContainer then
-            self:UpdateAuras(unit)
-        end
+        view.auraLayer:SetScale(Shared.getDebuffLayerScale(view))
+        if view.auras and not view.auraContainer then self:UpdateAuras(unit) end
     end
 end

@@ -1,88 +1,73 @@
 local _, namespace = ...
 
--- Raid target markers and faction badges.
+-- Raid target icons and faction badges, the badges also on friendly player plates
+-- that are left to Blizzard.
 
 local Runtime = namespace.Runtime
 local Config = namespace.Config
 local DisplayText = namespace.DisplayText
 local FactionBadge = namespace.FactionBadge
-local RaidTargetIndicator = namespace.RaidTargetIndicator
+
+local function forbidden(frame)
+    return frame.IsForbidden and frame:IsForbidden()
+end
 
 function Runtime:UpdateRaidTarget(unit)
     local view = self.activePlates[unit]
-
-    if not view then
-        return
+    if not view then return end
+    local icon = view.raidTargetIcon
+    local index = GetRaidTargetIndex(unit)
+    if index then
+        SetRaidTargetIconTexture(icon, index)
+        icon:Show()
+    else
+        icon:Hide()
     end
-
-    local markerIndex = GetRaidTargetIndex(unit)
-
-    RaidTargetIndicator:Apply(
-        view.raidTargetIcon,
-        markerIndex,
-        SetRaidTargetIconTexture
-    )
 end
 
 function Runtime:RefreshRaidTargets()
-    for unit in pairs(self.activePlates) do
-        self:UpdateRaidTarget(unit)
-    end
+    for unit in pairs(self.activePlates) do self:UpdateRaidTarget(unit) end
+end
+
+-- On a Blizzard friendly plate the badge sits next to Blizzard's name text and takes
+-- its line height. Returns badge, name text and size, or nothing.
+local function blizzardPlateBadge(self, unit)
+    local previous = self.friendlyFactionBadges[unit]
+    if previous then previous:Hide() end
+    if not Config.showFactionBadge then return end
+    local plate = self.friendlyPlates[unit]
+    if not plate or plate == true or forbidden(plate) then return end
+    local frame = plate.UnitFrame
+    if not frame or forbidden(frame) then return end
+    local name = frame.name
+    if not name or forbidden(name) then return end
+
+    local badge = frame.PlateCanvasFactionBadge or frame:CreateTexture(nil, "OVERLAY")
+    frame.PlateCanvasFactionBadge = badge
+    self.friendlyFactionBadges[unit] = badge
+    local size = Config.nameFontSize * Config.friendlyNameFontScale
+    local lineHeight = name.GetLineHeight and DisplayText:SafeValue(name:GetLineHeight(), nil)
+    if type(lineHeight) == "number" and lineHeight > 0 then size = lineHeight end
+    return badge, name, size
 end
 
 function Runtime:UpdateFactionBadge(unit)
     local view = self.activePlates[unit]
-    local name = view and view.name
-    local badge = view and view.factionBadge
-    local size = Config.nameFontSize
-
-    if not view then
-        badge = self.friendlyFactionBadges[unit]
-        if badge then badge:Hide() end
-        if not Config.showFactionBadge then return end
-        local basePlate = self.friendlyPlates[unit]
-        if not basePlate or basePlate == true or
-            (basePlate.IsForbidden and basePlate:IsForbidden()) then
-            return
-        end
-        local unitFrame = basePlate.UnitFrame
-        if not unitFrame or
-            (unitFrame.IsForbidden and unitFrame:IsForbidden()) then
-            return
-        end
-        name = unitFrame.name
-        if not name or (name.IsForbidden and name:IsForbidden()) then
-            return
-        end
-        badge = unitFrame.PlateCanvasFactionBadge
-        if not badge then
-            badge = unitFrame:CreateTexture(nil, "OVERLAY")
-            unitFrame.PlateCanvasFactionBadge = badge
-        end
-        self.friendlyFactionBadges[unit] = badge
-        size = Config.nameFontSize * Config.friendlyNameFontScale
-        local lineHeight = name.GetLineHeight and
-            DisplayText:SafeValue(name:GetLineHeight(), nil)
-        if type(lineHeight) == "number" and lineHeight > 0 then
-            size = lineHeight
-        end
+    local badge, name, size
+    if view then
+        badge, name, size = view.factionBadge, view.name, Config.nameFontSize
+    else
+        badge, name, size = blizzardPlateBadge(self, unit)
     end
-
     if not badge then return end
-    if not Config.showFactionBadge then
-        badge:Hide()
-        return
-    end
+    if not Config.showFactionBadge then return badge:Hide() end
     local isPlayer = UnitIsPlayer and UnitIsPlayer(unit)
     local faction = UnitFactionGroup and UnitFactionGroup(unit)
-    FactionBadge:Apply(badge, name, size, isPlayer, faction)
+    FactionBadge:Show(badge, name, size, isPlayer, faction)
 end
 
 function Runtime:RefreshFactionBadges()
-    for unit in pairs(self.activePlates) do
-        self:UpdateFactionBadge(unit)
-    end
-    for unit in pairs(self.friendlyPlates) do
-        self:UpdateFactionBadge(unit)
+    for _, plates in ipairs({self.activePlates, self.friendlyPlates}) do
+        for unit in pairs(plates) do self:UpdateFactionBadge(unit) end
     end
 end

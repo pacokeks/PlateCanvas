@@ -1,219 +1,176 @@
 local _, namespace = ...
 
--- Settings window entry point: refresh logic, toggling and the minimap button.
--- The Menu table is extended by the other files in this folder.
+-- The settings menu object: its entry in Blizzard's options, opening and closing,
+-- redrawing every control from Config, the reset prompt and the minimap button.
+-- Widgets.lua, Controls.lua and Window.lua add the rest of its methods.
 
 local Menu = {}
 namespace.Menu = Menu
 local Shared = namespace.MenuShared
 local Config = namespace.Config
 local Standard = namespace.Profiles.Standard
-local CRITTER_NAMES_CVAR = Shared.CRITTER_NAMES_CVAR
-local SLIDER_SETTINGS = Shared.SLIDER_SETTINGS
-local TEXT_CATEGORIES = Shared.TEXT_CATEGORIES
-local TARGET_STYLES = Shared.TARGET_STYLES
-local NAMEPLATE_MODES = Shared.NAMEPLATE_MODES
-local POSITION_SETTINGS = Shared.POSITION_SETTINGS
 
 function Menu:Initialize(core)
     self.core = core
     self:RegisterSettings()
 end
 
+local function readCVar(name)
+    local get = C_CVar and C_CVar.GetCVar or GetCVar
+    return get(name)
+end
+
+-- Blizzard's options list gets a small page with a button that opens the real window.
 function Menu:RegisterSettings()
-    local panel = CreateFrame("Frame")
-    panel.name = namespace.Identity.name
-    panel:Hide()
-    panel:SetScript("OnShow", function()
-        if panel.openButton then return end
-        self:CreateText(panel, panel.name, 16, -16, "GameFontNormalLarge")
-        self:CreateText(panel, "Open the settings window, or type /platecanvas.",
-            16, -48)
-        panel.openButton = self:CreateButton(
-            panel, "Open Settings", 16, -80, 160, function()
-                if SettingsPanel then
-                    SettingsPanel:Hide()
-                elseif InterfaceOptionsFrame then
-                    InterfaceOptionsFrame:Hide()
-                end
-                if GameMenuFrame then GameMenuFrame:Hide() end
-                if not self.frame then self:CreateWindow() end
-                self.frame:Show()
-            end
-        )
+    local page = CreateFrame("Frame")
+    page.name = namespace.Identity.name
+    page:Hide()
+    page:SetScript("OnShow", function()
+        if page.openButton then return end
+        self:CreateText(page, page.name, 16, -16, "GameFontNormalLarge")
+        self:CreateText(page, "Open the settings window, or type /platecanvas.", 16, -48)
+        page.openButton = self:CreateButton(page, "Open Settings", 16, -80, 160, function()
+            local options = SettingsPanel or InterfaceOptionsFrame
+            if options then options:Hide() end
+            if GameMenuFrame then GameMenuFrame:Hide() end
+            if not self.frame then self:CreateWindow() end
+            self.frame:Show()
+        end)
     end)
     if Settings and Settings.RegisterCanvasLayoutCategory then
-        local category = Settings.RegisterCanvasLayoutCategory(panel, panel.name)
-        Settings.RegisterAddOnCategory(category)
+        Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(page, page.name))
     elseif InterfaceOptions_AddCategory then
-        InterfaceOptions_AddCategory(panel)
+        InterfaceOptions_AddCategory(page)
     end
+end
+
+-- Sets a slider and its "value · Default (x)" text.
+function Menu:ShowSliderValue(slider, value, default)
+    slider:SetValue(value)
+    slider.valueText:SetText(self:FormatDefaultValue(value, default))
+end
+
+local function refreshPreview()
+    if namespace.Preview then namespace.Preview:Refresh() end
 end
 
 function Menu:Refresh()
     if not self.frame then return end
     self:RefreshMode()
     if self.controls.critterNames then
-        local get = C_CVar and C_CVar.GetCVar or GetCVar
-        self.controls.critterNames:Refresh(get(CRITTER_NAMES_CVAR) == "1")
+        self.controls.critterNames:Refresh(readCVar(Shared.CRITTER_NAMES_CVAR) == "1")
     end
-    if Config.nameplateMode == "blizzard" then
-        if namespace.Preview then namespace.Preview:Refresh() end
-        return
-    end
+    if Config.nameplateMode == "blizzard" then return refreshPreview() end
     self.refreshing = true
-    local targetDropdown = self.controls.target
-    if targetDropdown.GenerateMenu then
-        targetDropdown:GenerateMenu()
-    else
-        for _, style in ipairs(TARGET_STYLES) do
-            if style.key == Config.targetStyle then
-                UIDropDownMenu_SetText(targetDropdown, style.label)
-                break
-            end
-        end
-    end
-    self.controls.emphasis:Refresh(Config.emphasisEnabled)
-    self.controls.targetHighlight:Refresh(Config.targetHighlightEnabled)
-    local highlightPercent = self.controls.targetHighlightPercent
-    highlightPercent:SetValue(Config.targetHighlightPercent)
-    highlightPercent.valueText:SetText(
-        self:FormatDefaultValue(Config.targetHighlightPercent, Standard.targetHighlightPercent))
-    self.controls.platerDoubleArrows:Refresh(Config.platerDoubleArrows)
-    self.controls.darkFocusEnabled:Refresh(Config.darkFocusEnabled)
-    self.controls.focusBorderEnabled:Refresh(Config.focusBorderEnabled)
-    self.controls.hideFurnitureNames:Refresh(Config.hideFurnitureNames)
-    self.controls.blizzardThreatPercent:Refresh(Config.blizzardThreatPercent)
-    self.controls.blizzardThreatFallback:Refresh(Config.blizzardThreatFallback)
-    self.controls.factionBadge:Refresh(Config.showFactionBadge)
+    self:ShowChoice(self.controls.emphasis, namespace.UnitStyle.emphasisModes, Config.emphasisMode)
+    self:ShowChoice(self.controls.target, Shared.TARGET_STYLES, Config.targetStyle)
+    self:RefreshDesign()
+    -- Every page checkbox mirrors its Config switch.
+    for _, switch in ipairs(self.switches) do switch.control:Refresh(Config[switch.key]) end
+    self:ShowSliderValue(self.controls.targetHighlightPercent, Config.targetHighlightPercent,
+        Standard.targetHighlightPercent)
     local markerStyle = self.controls.classificationMarkerStyle
-    if markerStyle then
-        markerStyle:SetText(
-            Config.classificationMarkerStyle == "letters" and "Letters" or "Icons"
-        )
-    end
-    self.controls.castTarget:Refresh(Config.showCastTargetName)
-    self.controls.importantCasts:Refresh(Config.highlightImportantCasts)
-    for key, control in pairs(self.combatHintControls) do
-        control:Refresh(Config[key])
-    end
-    if self.controls.firstNameOnly then self.controls.firstNameOnly:Refresh(Config.firstNameOnly) end
-    self.controls.targetArrowSpacing:SetValue(Config.targetArrowSpacing)
-    self.controls.targetArrowSpacing.valueText:SetText(
-        self:FormatDefaultValue(Config.targetArrowSpacing, Standard.targetArrowSpacing)
-    )
+    if markerStyle then markerStyle:SetText(Config.classificationMarkerStyle == "letters" and "Letters" or "Icons") end
+    self:ShowSliderValue(self.controls.targetArrowSpacing, Config.targetArrowSpacing, Standard.targetArrowSpacing)
     self:RefreshSharedPlateControls()
     self.refreshing = false
-    if namespace.Preview then namespace.Preview:Refresh() end
+    refreshPreview()
 end
 
+-- Extra controls that only some text elements have; shown while that element is picked.
+local TEXT_EXTRAS = {
+    {element = "questMarker", frame = "questMarkerControls", refresh = function(menu, controls)
+        controls.questMarker:Refresh(namespace.TextSettings:IsShown("questMarker"))
+        controls.questMarkerThick:Refresh(Config.questMarkerThick)
+        menu:ShowSliderValue(controls.questMarkerSize, Config.questMarkerSize, 100)
+    end},
+    {element = "threatPercent", frame = "threatTextControls", refresh = function(menu, controls)
+        controls.threatPercent:Refresh(namespace.TextSettings:IsShown("threatPercent"))
+        controls.threatTextColored:Refresh(Config.threatTextColored)
+        -- Outline 0 none, 1 outline, 2 thick.
+        controls.threatTextOutline:Refresh(Config.threatTextOutline >= 1)
+        controls.threatTextThick:Refresh(Config.threatTextOutline == 2)
+        menu:ShowSliderValue(controls.threatTextSize, Config.threatTextSize, 10)
+    end},
+    {element = "questieIcon", frame = "questieIconControls", refresh = function(menu, controls)
+        controls.questieIcon:Refresh(Config.showQuestieIcon)
+        menu:ShowSliderValue(controls.questieIconSize, Config.questieIconSize, 12)
+    end},
+}
+
+-- Size, aura and text position controls of the bar and text panels.
 function Menu:RefreshSharedPlateControls()
+    local controls = self.controls
     local dimensions = namespace.PlateDimensions
-    local defaults = {width = Standard.width or dimensions.defaultWidth, height = Standard.height or dimensions.defaultHeight,
-        dots = Standard.buffs, buffSize = Standard.buffSize}
-    self.controls.healthCornerRadius:SetValue(Config.healthCornerRadius)
-    self.controls.healthCornerRadius.valueText:SetText(self:FormatDefaultValue(Config.healthCornerRadius, 0))
-    local values = {
-        width = Config.healthWidth, height = Config.healthHeight,
-        dots = Config.debuffSizeLevel,
-        buffSize = Config.buffSizeLevel,
+    self:ShowSliderValue(controls.healthCornerRadius, Config.healthCornerRadius, 0)
+    local sizes = {
+        width = {Config.healthWidth, Standard.width or dimensions.defaultWidth},
+        height = {Config.healthHeight, Standard.height or dimensions.defaultHeight},
+        dots = {Config.debuffSizeLevel, Standard.buffs},
+        buffSize = {Config.buffSizeLevel, Standard.buffSize},
     }
-    for _, setting in ipairs(SLIDER_SETTINGS) do
-        local slider = self.controls[setting.key]
-        local value = values[setting.key]
-        slider:SetValue(value)
-        slider.valueText:SetText(self:FormatDefaultValue(value, defaults[setting.key]))
+    for _, setting in ipairs(Shared.SLIDER_SETTINGS) do
+        local size = sizes[setting.key]
+        self:ShowSliderValue(controls[setting.key], size[1], size[2])
     end
-    self.controls.buffs:Refresh(Config.showBuffs)
-    self.controls.debuffs:Refresh(Config.showDebuffs)
-    local dropdown = self.controls.textCategory
-    if dropdown.GenerateMenu then
-        dropdown:GenerateMenu()
-    else
-        for _, category in ipairs(TEXT_CATEGORIES) do
-            if category.key == self.textCategory then
-                UIDropDownMenu_SetText(dropdown, category.label)
-                break
-            end
-        end
+    controls.buffs:Refresh(Config.showBuffs)
+    controls.debuffs:Refresh(Config.showDebuffs)
+
+    local element = self.textCategory
+    self:ShowChoice(controls.textCategory, Shared.TEXT_CATEGORIES, element)
+    for _, extra in ipairs(TEXT_EXTRAS) do
+        local picked = element == extra.element
+        self[extra.frame]:SetShown(picked)
+        if picked then extra.refresh(self, controls) end
     end
-    local offsets = Config.textOffsets[self.textCategory]
-    local showQuestControls = self.textCategory == "questMarker"
-    self.questMarkerControls:SetShown(showQuestControls)
-    if showQuestControls then
-        self.controls.questMarker:Refresh(namespace.TextSettings:IsShown("questMarker"))
-        self.controls.questMarkerThick:Refresh(Config.questMarkerThick)
-        local size = self.controls.questMarkerSize
-        size:SetValue(Config.questMarkerSize)
-        size.valueText:SetText(self:FormatDefaultValue(Config.questMarkerSize, 100))
-    end
-    local showThreatControls = self.textCategory == "threatPercent"
-    self.threatTextControls:SetShown(showThreatControls)
-    if showThreatControls then
-        self.controls.threatPercent:Refresh(namespace.TextSettings:IsShown("threatPercent"))
-        self.controls.threatTextColored:Refresh(Config.threatTextColored)
-        self.controls.threatTextOutline:Refresh(Config.threatTextOutline >= 1)
-        self.controls.threatTextThick:Refresh(Config.threatTextOutline == 2)
-        local size = self.controls.threatTextSize
-        size:SetValue(Config.threatTextSize)
-        size.valueText:SetText(self:FormatDefaultValue(Config.threatTextSize, 10))
-    end
-    local showQuestieControls = self.textCategory == "questieIcon"
-    self.questieIconControls:SetShown(showQuestieControls)
-    if showQuestieControls then
-        self.controls.questieIcon:Refresh(Config.showQuestieIcon)
-        local size = self.controls.questieIconSize
-        size:SetValue(Config.questieIconSize)
-        size.valueText:SetText(self:FormatDefaultValue(Config.questieIconSize, 12))
-    end
-    local defaultOffsets = Standard.textOffsets[self.textCategory] or {}
-    for _, setting in ipairs(POSITION_SETTINGS) do
-        local slider = self.controls[setting.key]
-        slider:SetValue(offsets[setting.axis])
-        slider.valueText:SetText(self:FormatDefaultValue(offsets[setting.axis], defaultOffsets[setting.axis] or 0))
+    local offsets = Config.textOffsets[element]
+    local presets = Standard.textOffsets[element] or {}
+    for _, setting in ipairs(Shared.POSITION_SETTINGS) do
+        self:ShowSliderValue(controls[setting.key], offsets[setting.axis], presets[setting.axis] or 0)
     end
 end
 
+-- A changed mode applies after a reload, which is blocked in combat.
 function Menu:RefreshMode()
-    local dropdown = self.controls.mode
-    if dropdown.GenerateMenu then
-        dropdown:GenerateMenu()
-    else
-        for _, mode in ipairs(NAMEPLATE_MODES) do
-            if mode.key == self.core.database.nameplateMode then
-                UIDropDownMenu_SetText(dropdown, mode.label)
-            end
-        end
-    end
-    local pending = self.core.database.nameplateMode ~= Config.nameplateMode
-    local inCombat = InCombatLockdown and InCombatLockdown()
+    local picked = self.core.database.nameplateMode
+    self:ShowChoice(self.controls.mode, Shared.NAMEPLATE_MODES, picked)
+    local pending = picked ~= Config.nameplateMode
+    local fighting = InCombatLockdown and InCombatLockdown()
     self.reloadMessage:SetShown(pending)
     self.reloadButton:SetShown(pending)
-    self.reloadButton:SetEnabled(not inCombat)
-    self.reloadMessage:SetText(inCombat and
-        "Reload required. Leave combat to reload." or
-        "Reload required to change nameplate mode.")
+    self.reloadButton:SetEnabled(not fighting)
+    self.reloadMessage:SetText(fighting and "Reload required. Leave combat to reload."
+        or "Reload required to change nameplate mode.")
 end
 
 function Menu:ConfirmResetDefaults()
-    if not StaticPopupDialogs.PLATECANVAS_RESET_DEFAULTS then
-        StaticPopupDialogs.PLATECANVAS_RESET_DEFAULTS = {
-            text = "Reset all PlateCanvas settings to the Standard profile and reload the UI?",
-            button1 = "Reset", button2 = CANCEL or "Cancel",
-            OnAccept = function()
-                if not self.core:ResetDefaults() then
-                    print("PlateCanvas: leave combat before resetting settings.")
-                end
-            end,
-            timeout = 0, whileDead = true, hideOnEscape = true,
-        }
-    end
+    StaticPopupDialogs.PLATECANVAS_RESET_DEFAULTS = StaticPopupDialogs.PLATECANVAS_RESET_DEFAULTS or {
+        text = "Reset all PlateCanvas settings to the Standard profile and reload the UI?",
+        button1 = "Reset", button2 = CANCEL or "Cancel",
+        OnAccept = function()
+            if not self.core:ResetDefaults() then print("PlateCanvas: leave combat before resetting settings.") end
+        end,
+        timeout = 0, whileDead = true, hideOnEscape = true,
+    }
     StaticPopup_Show("PLATECANVAS_RESET_DEFAULTS")
 end
 
 function Menu:Toggle()
     if not self.frame then self:CreateWindow() end
     self.frame:SetShown(not self.frame:IsShown())
+end
+
+-- Minimap button -----------------------------------------------------------------------------
+
+local MINIMAP_EDGE_GAP = 6
+
+-- Dragging moves the button around the minimap's edge.
+local function cursorAngle()
+    local centerX, centerY = Minimap:GetCenter()
+    if not centerX or not centerY then return nil end
+    local x, y = GetCursorPosition()
+    local scale = Minimap:GetEffectiveScale()
+    return math.deg(math.atan2(y / scale - centerY, x / scale - centerX)) % 360
 end
 
 function Menu:RegisterMinimap(database)
@@ -226,10 +183,10 @@ function Menu:RegisterMinimap(database)
     icon:SetSize(20, 20)
     icon:SetPoint("CENTER")
     icon:SetTexture("Interface\\AddOns\\PlateCanvas\\media\\Minimap")
-    local border = button:CreateTexture(nil, "OVERLAY")
-    border:SetSize(53, 53)
-    border:SetPoint("TOPLEFT")
-    border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    local ring = button:CreateTexture(nil, "OVERLAY")
+    ring:SetSize(53, 53)
+    ring:SetPoint("TOPLEFT")
+    ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
     button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
 
     local angle = tonumber(database.minimapAngle) or 225
@@ -237,8 +194,8 @@ function Menu:RegisterMinimap(database)
         local radians = math.rad(angle)
         button:ClearAllPoints()
         button:SetPoint("CENTER", Minimap, "CENTER",
-            (Minimap:GetWidth() / 2 + 6) * math.cos(radians),
-            (Minimap:GetHeight() / 2 + 6) * math.sin(radians))
+            (Minimap:GetWidth() / 2 + MINIMAP_EDGE_GAP) * math.cos(radians),
+            (Minimap:GetHeight() / 2 + MINIMAP_EDGE_GAP) * math.sin(radians))
     end
     place()
     Minimap:HookScript("OnSizeChanged", place)
@@ -247,11 +204,9 @@ function Menu:RegisterMinimap(database)
     button:SetScript("OnDragStart", function()
         GameTooltip:Hide()
         button:SetScript("OnUpdate", function()
-            local centerX, centerY = Minimap:GetCenter()
-            if not centerX or not centerY then return end
-            local x, y = GetCursorPosition()
-            local scale = Minimap:GetEffectiveScale()
-            angle = math.deg(math.atan2(y / scale - centerY, x / scale - centerX)) % 360
+            local dragged = cursorAngle()
+            if not dragged then return end
+            angle = dragged
             place()
         end)
     end)

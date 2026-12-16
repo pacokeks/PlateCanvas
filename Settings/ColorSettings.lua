@@ -1,92 +1,101 @@
 local _, namespace = ...
 
+-- User colors on top of the preset colors in Config.colors. Only changes are saved;
+-- cast bar colors also keep their opacity.
+
 local Config = namespace.Config
 local ColorSettings = {}
-local OPTIONS = {
-    {key = "safe", group = "enemy", label = "Normal enemies"},
-    {key = "neutral", group = "enemy", label = "Neutral enemies"},
-    {key = "friendly", group = "enemy", label = "Friendly NPCs"},
-    {key = "tapDenied", group = "enemy", label = "Tapped by another player"},
-    {key = "caster", group = "enemy", label = "Casters"},
-    {key = "miniboss", group = "enemy", label = "Minibosses"},
-    {key = "boss", group = "enemy", label = "Bosses"},
-    {key = "totem", group = "enemy", label = "Totems"},
-    {key = "minion", group = "enemy", label = "Minions (all pets)"},
-    {key = "friendlyNpcName", group = "npc", label = "Friendly NPC name"},
-    {key = "neutralNpcName", group = "npc", label = "Neutral NPC name"},
-    {key = "npcTitle", group = "npc", label = "NPC title"},
-    {key = "secure", group = "threat", label = "Secure threat (tank)"},
-    {key = "contested", group = "threat", label = "Contested threat (tank)"},
-    {key = "lost", group = "threat", label = "Lost threat (tank)"},
-    {key = "aggro", group = "threat", label = "Unwanted aggro"},
-    {key = "interruptReadyCast", group = "cast", label = "Enemy cast (interrupt ready)"},
-    {key = "interruptUnavailableCast", group = "cast", label = "Enemy cast (interrupt unavailable)"},
-    {key = "protectedCast", group = "cast", label = "Uninterruptible cast"},
-    {key = "normalCast", group = "cast", label = "Friendly player cast"},
-    {key = "channelCast", group = "cast", label = "Friendly player channel"},
-    {key = "interruptedCast", group = "cast", label = "Interrupted cast"},
-    {key = "castBackground", group = "cast", label = "Cast bar background"},
-}
-local defaults, opacityKeys = {}, {}
+namespace.ColorSettings = ColorSettings
 
-for _, option in ipairs(OPTIONS) do
-    local color = Config.colors[option.key]
-    opacityKeys[option.key] = option.group == "cast"
-    defaults[option.key] = {color[1], color[2], color[3], color[4]}
+-- Menu sections and their colors, in menu order.
+local SECTIONS = {
+    {"enemy", {
+        {"safe", "Normal enemies"},
+        {"neutral", "Neutral enemies"},
+        {"friendly", "Friendly NPCs"},
+        {"tapDenied", "Tapped by another player"},
+        {"caster", "Casters"},
+        {"miniboss", "Minibosses"},
+        {"boss", "Bosses"},
+        {"totem", "Totems"},
+        {"minion", "Minions (all pets)"},
+    }},
+    {"npc", {
+        {"friendlyNpcName", "Friendly NPC name"},
+        {"neutralNpcName", "Neutral NPC name"},
+        {"npcTitle", "NPC title"},
+    }},
+    {"threat", {
+        {"secure", "Secure threat (tank)"},
+        {"contested", "Contested threat (tank)"},
+        {"lost", "Lost threat (tank)"},
+        {"aggro", "Unwanted aggro"},
+    }},
+    {"cast", {
+        {"interruptReadyCast", "Enemy cast (interrupt ready)"},
+        {"interruptUnavailableCast", "Enemy cast (interrupt unavailable)"},
+        {"protectedCast", "Uninterruptible cast"},
+        {"normalCast", "Friendly player cast"},
+        {"channelCast", "Friendly player channel"},
+        {"interruptedCast", "Interrupted cast"},
+        {"castBackground", "Cast bar background"},
+    }},
+}
+
+local options, presets, translucent = {}, {}, {}
+for _, section in ipairs(SECTIONS) do
+    local group = section[1]
+    for _, entry in ipairs(section[2]) do
+        local key = entry[1]
+        options[#options + 1] = {key = key, group = group, label = entry[2]}
+        local preset = Config.colors[key]
+        presets[key] = {preset[1], preset[2], preset[3], preset[4]}
+        translucent[key] = group == "cast"
+    end
 end
 
-local function validChannel(value)
+local function channel(value)
     return type(value) == "number" and value >= 0 and value <= 1
 end
 
 function ColorSettings:GetOptions()
-    return OPTIONS
+    return options
 end
 
 function ColorSettings:HasOpacity(key)
-    return opacityKeys[key] == true
+    return translucent[key] == true
 end
 
 function ColorSettings:Initialize(database)
     self.database = database
     local saved = type(database.colors) == "table" and database.colors or {}
     database.colors = {}
-
-    for _, option in ipairs(OPTIONS) do
-        local key = option.key
-        local default = defaults[key]
-        Config.colors[key] = {default[1], default[2], default[3], default[4]}
-        local color = saved[key]
+    for _, option in ipairs(options) do
+        local preset = presets[option.key]
+        Config.colors[option.key] = {preset[1], preset[2], preset[3], preset[4]}
+        local color = saved[option.key]
         if type(color) == "table" then
-            self:SetColor(key, color[1], color[2], color[3], color[4])
+            self:SetColor(option.key, color[1], color[2], color[3], color[4])
         end
     end
 end
 
 function ColorSettings:SetColor(key, red, green, blue, opacity)
-    local default = defaults[key]
-    if not default or not validChannel(red) or
-        not validChannel(green) or not validChannel(blue) then
-        return false
-    end
-
-    local alpha = opacityKeys[key] and validChannel(opacity) and opacity or default[4]
+    local preset = presets[key]
+    if not (preset and channel(red) and channel(green) and channel(blue)) then return false end
+    local alpha = preset[4]
+    if translucent[key] and channel(opacity) then alpha = opacity end
     Config.colors[key] = {red, green, blue, alpha}
-    if red == default[1] and green == default[2] and blue == default[3] and alpha == default[4] then
-        self.database.colors[key] = nil
-    else
-        self.database.colors[key] = {red, green, blue, opacityKeys[key] and alpha or nil}
-    end
+    local changed = red ~= preset[1] or green ~= preset[2] or blue ~= preset[3] or alpha ~= preset[4]
+    self.database.colors[key] = changed and {red, green, blue, translucent[key] and alpha or nil} or nil
     return true
 end
 
 function ColorSettings:Reset()
-    for _, option in ipairs(OPTIONS) do
-        local default = defaults[option.key]
-        self:SetColor(option.key, default[1], default[2], default[3])
+    for _, option in ipairs(options) do
+        local preset = presets[option.key]
+        self:SetColor(option.key, preset[1], preset[2], preset[3])
     end
 end
-
-namespace.ColorSettings = ColorSettings
 
 return ColorSettings

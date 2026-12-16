@@ -1,84 +1,61 @@
 local _, namespace = ...
 
--- Cast bars: progress, colors, important/encounter casts and cast targets.
+-- Cast bars: progress and timer, fill colors, the kick marker, highlights of
+-- important and encounter casts, and the name of the cast's target.
 
 local Runtime = namespace.Runtime
 local Shared = namespace.RuntimeShared
 local Config = namespace.Config
-local CastDuration = namespace.CastDuration
-local CombatState = namespace.CombatState
-local Compatibility = namespace.Compatibility
+local Client = namespace.Client
 local DisplayText = namespace.DisplayText
 local PlateTypes = namespace.PlateTypes
-local FrameLayout = namespace.FrameLayout
-local KickTracker = namespace.KickTracker
+local PlateGeometry = namespace.PlateGeometry
+local KickRules = namespace.KickRules
 local Rules = namespace.Rules
-local shouldUseSyntheticBold = Shared.shouldUseSyntheticBold
-local canAccessValue = Shared.canAccessValue
-local hideImportantCastHighlight = Shared.hideImportantCastHighlight
+local hideHighlight = Shared.hideImportantCastHighlight
 local createBorder = Shared.createBorder
 local updateCastVisual = Shared.updateCastVisual
 
-local function setCastTargetColor(view, red, green, blue)
+-- Cast target ------------------------------------------------------------------------------
+
+-- The target name shows in its class color unless the plate type or the text colors
+-- set one; bold cast texts repeat the color in the shadow.
+local function paintCastTarget(view, red, green, blue)
     view.castTargetDefaultColor = {red, green, blue}
     local text = PlateTypes:GetText(view, "castTarget")
     local custom = text and text.color or Config.textColors and Config.textColors.cast
     if custom then red, green, blue = custom[1], custom[2], custom[3] end
     view.castTarget:SetTextColor(red, green, blue, 1)
-    if shouldUseSyntheticBold("cast") then
-        view.castTarget:SetShadowColor(red, green, blue, 1)
-    end
+    if Shared.shouldUseSyntheticBold("cast") then view.castTarget:SetShadowColor(red, green, blue, 1) end
 end
 
-function Runtime:UpdateCastTarget(
-    unit,
-    view,
-    shouldDisplayTargetName,
-    getTargetName,
-    getTargetClass,
-    getClassColor,
-    canAccessClass
-)
-    if Config.showCastTargetName == false then
-        view.castTarget:SetText(nil)
-        return
+function Runtime:UpdateCastTarget(unit, view)
+    local target = view.castTarget
+    if Config.showCastTargetName == false or not UnitShouldDisplaySpellTargetName
+        or not UnitShouldDisplaySpellTargetName(unit) then
+        return target:SetText(nil)
     end
-
-    shouldDisplayTargetName = shouldDisplayTargetName or
-        UnitShouldDisplaySpellTargetName
-    getTargetName = getTargetName or UnitSpellTargetName or function()
-        return nil
-    end
-    getTargetClass = getTargetClass or UnitSpellTargetClass or function()
-        return nil
-    end
-    getClassColor = getClassColor or GetClassColor or function()
-        return nil
-    end
-    canAccessClass = canAccessClass or canAccessValue
-
-    if not shouldDisplayTargetName or not shouldDisplayTargetName(unit) then
-        view.castTarget:SetText(nil)
-        return
-    end
-
-    view.castTarget:SetText(getTargetName(unit))
-
-    local classFilename = getTargetClass(unit)
-
-    if not canAccessClass(classFilename) then
-        setCastTargetColor(view, 1, 1, 1)
-        return
-    end
-
-    local red, green, blue = getClassColor(classFilename)
-
+    target:SetText(UnitSpellTargetName and UnitSpellTargetName(unit))
+    local class = UnitSpellTargetClass and UnitSpellTargetClass(unit)
+    local red, green, blue
+    if Shared.canAccessValue(class) and GetClassColor then red, green, blue = GetClassColor(class) end
     if red then
-        setCastTargetColor(view, red, green, blue)
+        paintCastTarget(view, red, green, blue)
     else
-        setCastTargetColor(view, 1, 1, 1)
+        paintCastTarget(view, 1, 1, 1)
     end
 end
+
+function Runtime:UpdateCastTargets()
+    for unit, view in pairs(self.activePlates) do
+        if not view.friendlyPlayer then
+            self:ApplyCastTextWidths(view)
+            self:UpdateCastTarget(unit, view)
+        end
+    end
+end
+
+-- Colors and kick marker --------------------------------------------------------------------
 
 function Runtime:ApplyCastBackground(view)
     local color = Config.colors.castBackground
@@ -93,32 +70,27 @@ function Runtime:ApplyCastFill(view, color, resolved)
     view.cast:SetStatusBarColor(tint[1], tint[2], tint[3], opacity)
 end
 
+-- Shows on the kick marker track how much of the cast remains when the interrupt is ready.
+local function placeKickMarker(view)
+    local track = view.interruptMarkerTrack
+    track:SetMinMaxValues(0, view.castDuration:GetTotalDuration())
+    track:SetValue(view.interruptCooldown:GetRemainingDuration())
+end
+
+-- The interrupt cooldown is read once for all casting plates.
 function Runtime:RefreshCastCooldowns(refreshMarkers)
-    local cooldown
-    local cooldownQueried = false
+    local cooldown, read
     for _, view in pairs(self.castingPlates) do
         if not view.friendlyPlayer and view.cast:IsShown() and view.castDuration then
-            if not cooldownQueried then
-                cooldown = self:GetInterruptCooldown()
-                cooldownQueried = true
-            end
+            if not read then cooldown, read = self:GetInterruptCooldown(), true end
             view.interruptCooldown = cooldown
-
-            if refreshMarkers and view.interruptCooldown then
-                CastDuration:PlaceCooldownMarker(
-                    view.interruptMarkerTrack,
-                    view.castDuration:GetTotalDuration(),
-                    view.interruptCooldown
-                )
-            end
-
-            updateCastVisual(
-                view,
-                view.interruptCooldown
-            )
+            if refreshMarkers and cooldown then placeKickMarker(view) end
+            updateCastVisual(view, cooldown)
         end
     end
 end
+
+-- Important and encounter casts --------------------------------------------------------------
 
 function Runtime:ShowEncounterCastEffect(view, style, priority, tint)
     local effect = view.encounterCastEffect
@@ -184,76 +156,72 @@ function Runtime:AnimateEncounterCast(view, now)
     end
 end
 
+-- Blizzard's own important cast glow with its repeating alpha flash.
+local function importantGlow(view)
+    local glow = CreateFrame("Frame", nil, view)
+    glow:SetFrameLevel(view.cast:GetFrameLevel() + 1)
+    glow:SetPoint("TOPLEFT", view.cast, "TOPLEFT", -26, 3)
+    glow:SetPoint("BOTTOMRIGHT", view.cast, "BOTTOMRIGHT", 25, -3)
+    local texture = glow:CreateTexture(nil, "OVERLAY")
+    texture:SetAllPoints()
+    texture:SetAtlas("ui-hud-nameplates-importantcast")
+    glow.texture = texture
+    local flash = texture:CreateAnimationGroup()
+    flash:SetLooping("REPEAT")
+    -- Fade in over a second, then out over a second.
+    for order, alpha in ipairs({{0, 1}, {1, 0}}) do
+        local fade = flash:CreateAnimation("Alpha")
+        fade:SetOrder(order)
+        fade:SetDuration(1)
+        fade:SetFromAlpha(alpha[1])
+        fade:SetToAlpha(alpha[2])
+    end
+    glow.animation = flash
+    return glow
+end
+
+-- Rules decide first; without a rule the client's own importance flag (which may be
+-- secret) picks the glow.
 function Runtime:UpdateImportantCast(view)
     local spell = DisplayText:SafeValue(view.castSpellID, nil)
-    local style, knownPriority, tint = Rules:GetCast(spell, namespace.castRules[spell], view.isChannel)
+    local style, priority, tint = Rules:GetCast(spell, namespace.castRules[spell], view.isChannel)
     if view.friendlyPlayer or Config.highlightImportantCasts == false or style == "off" then
-        hideImportantCastHighlight(view)
-        return
+        return hideHighlight(view)
     end
 
-    local nativeImportance
-    if not knownPriority and C_Spell and C_Spell.IsSpellImportant and type(view.castSpellID) ~= "nil" then
-        nativeImportance = C_Spell.IsSpellImportant(view.castSpellID)
+    local important
+    if not priority and C_Spell and C_Spell.IsSpellImportant and type(view.castSpellID) ~= "nil" then
+        important = C_Spell.IsSpellImportant(view.castSpellID)
     end
-    local readableImportance = DisplayText:SafeValue(nativeImportance, nil)
-    if not knownPriority and (type(nativeImportance) == "nil" or readableImportance == false) then
-        hideImportantCastHighlight(view)
-        return
-    end
-    if not style and Rules.appearance.automatic and (knownPriority or readableImportance == true) then
+    local known = DisplayText:SafeValue(important, nil)
+    -- type() because the flag may be secret, and secret values cannot be compared.
+    if not priority and (type(important) == "nil" or known == false) then return hideHighlight(view) end
+    if not style and Rules.appearance.automatic and (priority or known == true) then
         style = view.plateType == "boss" and "boss" or "important"
-        knownPriority = knownPriority or 2
+        priority = priority or 2
     end
     if style and style ~= "highlight" then
-        if view.importantCastHighlight then hideImportantCastHighlight(view) end
-        self:ShowEncounterCastEffect(view, style, knownPriority, tint)
-        return
+        if view.importantCastHighlight then hideHighlight(view) end
+        return self:ShowEncounterCastEffect(view, style, priority, tint)
     end
     if view.encounterCastEffect then
         view.encounterCastEffect:Hide()
         view.encounterCastStyle = nil
     end
-    local highlight = view.importantCastHighlight
-    if not highlight then
-        highlight = CreateFrame("Frame", nil, view)
-        highlight:SetFrameLevel(view.cast:GetFrameLevel() + 1)
-        highlight:SetPoint("TOPLEFT", view.cast, "TOPLEFT", -26, 3)
-        highlight:SetPoint("BOTTOMRIGHT", view.cast, "BOTTOMRIGHT", 25, -3)
-        highlight.texture = highlight:CreateTexture(nil, "OVERLAY")
-        highlight.texture:SetAllPoints()
-        highlight.texture:SetAtlas("ui-hud-nameplates-importantcast")
 
-        -- Match Blizzard_NamePlateCastingBar.xml's repeating alpha flash.
-        local animation = highlight.texture:CreateAnimationGroup()
-        animation:SetLooping("REPEAT")
-        for order = 1, 2 do
-            local fade = animation:CreateAnimation("Alpha")
-            fade:SetOrder(order)
-            fade:SetDuration(1)
-            fade:SetFromAlpha(order == 1 and 0 or 1)
-            fade:SetToAlpha(order == 1 and 1 or 0)
-        end
-        highlight.animation = animation
-        view.importantCastHighlight = highlight
+    local glow = view.importantCastHighlight or importantGlow(view)
+    view.importantCastHighlight = glow
+    if tint or glow.encounterTint then
+        glow.texture:SetVertexColor(unpack(tint or {1, 1, 1, 1}))
+        glow.encounterTint = tint
     end
-
-    -- Importance can be secret: only the UI evaluates its visibility.
-    if tint or highlight.encounterTint then
-        highlight.texture:SetVertexColor(unpack(tint or {1, 1, 1, 1}))
-        highlight.encounterTint = tint
-    end
-    if knownPriority then
-        highlight:SetAlpha(0.4 + knownPriority * 0.15)
+    if priority then
+        glow:SetAlpha(0.4 + priority * 0.15)
     else
-        highlight:SetAlpha(Compatibility:EvaluateBoolean(
-            nativeImportance, 1, 0
-        ))
+        glow:SetAlpha(Client:Choose(important, 1, 0))
     end
-    highlight:Show()
-    if not highlight.animation:IsPlaying() then
-        highlight.animation:Play()
-    end
+    glow:Show()
+    if not glow.animation:IsPlaying() then glow.animation:Play() end
 end
 
 function Runtime:RefreshEncounterRules()
@@ -273,35 +241,77 @@ function Runtime:RefreshImportantCasts()
     end
 end
 
-function Runtime:UpdateCast(unit, event)
-    local view = self.activePlates[unit]
+-- Cast progress ------------------------------------------------------------------------------
 
-    if not view or view.showCastBar == false then
+-- Casts fill up and channels drain; clients without timer bars get a static value.
+local TIMER_DIRECTIONS = {ElapsedTime = 0, RemainingTime = 1}
+local function bindCastTimer(bar, duration, isChannel)
+    if bar.SetTimerDuration then
+        local directions = Enum and Enum.StatusBarTimerDirection or TIMER_DIRECTIONS
+        local interpolation = Enum and Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.Immediate
+        bar:SetTimerDuration(duration, interpolation,
+            isChannel and directions.RemainingTime or directions.ElapsedTime)
         return
     end
+    local total = duration:GetTotalDuration()
+    bar:SetMinMaxValues(0, total)
+    bar:SetValue(total - duration:GetRemainingDuration())
+end
 
-    if event and KickTracker:IsStartEvent(event) then
+-- The kick marker is placed once per cast, when it starts or is redrawn without an event.
+local MARKER_EVENTS = {UNIT_SPELLCAST_START = true, UNIT_SPELLCAST_CHANNEL_START = true}
+
+-- Cast events that settle whether the kick marker treats the cast as interruptible.
+local INTERRUPTIBLE_AFTER = {
+    UNIT_SPELLCAST_INTERRUPTIBLE = true,
+    UNIT_SPELLCAST_NOT_INTERRUPTIBLE = false,
+    UNIT_SPELLCAST_START = false,
+    UNIT_SPELLCAST_CHANNEL_START = false,
+}
+
+-- isChannel, name, icon, start and end in ms, notInterruptible, spellID.
+local function readCast(unit)
+    local name, _, icon, startMS, endMS, _, _, notInterruptible, spellID = UnitCastingInfo(unit)
+    if name then return false, name, icon, startMS, endMS, notInterruptible, spellID end
+    name, _, icon, startMS, endMS, _, notInterruptible, spellID = UnitChannelInfo(unit)
+    return name ~= nil, name, icon, startMS, endMS, notInterruptible, spellID
+end
+
+local function castDuration(unit, isChannel, startMS, endMS)
+    if UnitCastingDuration and UnitChannelDuration then
+        return (isChannel and UnitChannelDuration or UnitCastingDuration)(unit)
+    end
+    return Client:FallbackDuration(startMS, endMS)
+end
+
+-- The client counts the cast time down on its own once bound to the duration.
+local function bindCastTime(self, view)
+    local binding = view.castTimeBinding
+    if not binding then return end
+    binding:SetFontString(view.castTime)
+    binding:SetFormatter(self.castTimeFormatter)
+    binding:SetExpiredText("")
+    binding:SetZeroDurationText("")
+    binding:SetUpdateInterval(0.05)
+    binding:SetDuration(view.castDuration)
+    binding:SetEnabled(true)
+end
+
+function Runtime:UpdateCast(unit, event)
+    local view = self.activePlates[unit]
+    if not view or view.showCastBar == false then return end
+
+    if event and KickRules.castStarts[event] then
         self:CancelInterruptedCast(view)
-        hideImportantCastHighlight(view)
+        hideHighlight(view)
         view.legacyTimerElapsed = nil
         view.legacyTimerText = nil
     end
 
-    local name, _, textureID, startTimeMS, endTimeMS, _, _, notInterruptible,
-        spellID = UnitCastingInfo(unit)
-    local isChannel = false
-
+    local isChannel, name, icon, startMS, endMS, notInterruptible, spellID = readCast(unit)
     if not name then
-        name, _, textureID, startTimeMS, endTimeMS, _, notInterruptible,
-            spellID = UnitChannelInfo(unit)
-        isChannel = name ~= nil
-    end
-
-    if not name then
-        if view.interruptedCastTimer then
-            return
-        end
-
+        -- An interrupted cast stays visible until its hold time runs out.
+        if view.interruptedCastTimer then return end
         self:SetCastingPlate(unit, view, false)
         view.cast:Hide()
         view.castIconFrame:Hide()
@@ -310,27 +320,12 @@ function Runtime:UpdateCast(unit, event)
         return
     end
 
-    view.markerInterruptible = CombatState:GetMarkerInterruptibility(
-        event,
-        view.markerInterruptible
-    )
+    local interruptible = INTERRUPTIBLE_AFTER[event]
+    if interruptible == nil then interruptible = view.markerInterruptible or false end
+    view.markerInterruptible = interruptible
     view.isChannel = isChannel
     view.castNotInterruptible = notInterruptible
-    if UnitCastingDuration and UnitChannelDuration then
-        view.castDuration = CastDuration:GetUnitDuration(
-            unit,
-            isChannel,
-            UnitCastingDuration,
-            UnitChannelDuration
-        )
-    else
-        view.castDuration = Compatibility:CreateLegacyDuration(
-            startTimeMS,
-            endTimeMS,
-            GetTime
-        )
-    end
-
+    view.castDuration = castDuration(unit, isChannel, startMS, endMS)
     if not view.castDuration then
         self:SetCastingPlate(unit, view, false)
         view.cast:Hide()
@@ -338,36 +333,13 @@ function Runtime:UpdateCast(unit, event)
     end
 
     self:RestoreActiveCast(view)
-
     view.cast:SetReverseFill(false)
-    local immediate = Enum and Enum.StatusBarInterpolation and
-        Enum.StatusBarInterpolation.Immediate
-    local timerDirections = Enum and Enum.StatusBarTimerDirection or {
-        ElapsedTime = 0,
-        RemainingTime = 1,
-    }
-
-    CastDuration:BindRemainingTime(
-        view.cast,
-        view.castDuration,
-        immediate,
-        CastDuration:GetTimerDirection(
-            isChannel,
-            timerDirections
-        )
-    )
-    local cooldownOverlayLayout =
-        CastDuration:GetCooldownOverlayLayout(isChannel)
-
+    bindCastTimer(view.cast, view.castDuration, isChannel)
+    -- The kick marker rides the end of the track's fill, which runs backwards for channels.
     view.interruptMarkerFrame:ClearAllPoints()
-    view.interruptMarkerTrack:SetReverseFill(
-        cooldownOverlayLayout.reverseFill
-    )
-    view.interruptMarkerFrame:SetPoint(
-        cooldownOverlayLayout.markerAnchor,
-        view.interruptMarkerTrack:GetStatusBarTexture(),
-        cooldownOverlayLayout.markerPoint
-    )
+    view.interruptMarkerTrack:SetReverseFill(isChannel)
+    view.interruptMarkerFrame:SetPoint("CENTER", view.interruptMarkerTrack:GetStatusBarTexture(),
+        isChannel and "LEFT" or "RIGHT")
 
     view.castText:SetText(name)
     if view.friendlyPlayer then
@@ -375,33 +347,13 @@ function Runtime:UpdateCast(unit, event)
     else
         self:UpdateCastTarget(unit, view)
     end
-    view.castIcon:SetTexture(textureID)
+    view.castIcon:SetTexture(icon)
     view.castIconFrame:Show()
     view.interruptCooldown = not view.friendlyPlayer and self:GetInterruptCooldown() or nil
+    if view.interruptCooldown and (event == nil or MARKER_EVENTS[event]) then placeKickMarker(view) end
+    bindCastTime(self, view)
 
-    if view.interruptCooldown and
-        CastDuration:ShouldPlaceCooldownMarker(event) then
-        CastDuration:PlaceCooldownMarker(
-            view.interruptMarkerTrack,
-            view.castDuration:GetTotalDuration(),
-            view.interruptCooldown
-        )
-    end
-
-    if view.castTimeBinding then
-        view.castTimeBinding:SetFontString(view.castTime)
-        view.castTimeBinding:SetFormatter(self.castTimeFormatter)
-        view.castTimeBinding:SetExpiredText("")
-        view.castTimeBinding:SetZeroDurationText("")
-        view.castTimeBinding:SetUpdateInterval(0.05)
-        view.castTimeBinding:SetDuration(view.castDuration)
-        view.castTimeBinding:SetEnabled(true)
-    end
-
-    updateCastVisual(
-        view,
-        view.interruptCooldown
-    )
+    updateCastVisual(view, view.interruptCooldown)
     self:SetCastingPlate(unit, view, true)
     view.castSpellID = spellID
     self:UpdateImportantCast(view)
@@ -410,39 +362,49 @@ function Runtime:UpdateCast(unit, event)
     self:UpdateProfilePower(unit, view)
 end
 
+-- Clients without timer bars: progress and the tenth-second timer text by hand.
+function Runtime:UpdateLegacyCastProgress(view, elapsed)
+    local duration = view.castDuration
+    if not (duration and duration.legacy) then return end
+    local total = duration:GetTotalDuration()
+    local remaining = duration:GetRemainingDuration()
+    view.cast:SetValue(view.isChannel and remaining or total - remaining)
+
+    local waited = (view.legacyTimerElapsed or 0) + (elapsed or 0)
+    view.legacyTimerElapsed = waited
+    if view.legacyTimerText and waited < 0.1 then return end
+    view.legacyTimerElapsed = waited % 0.1
+    local text = string.format("%.1f", remaining)
+    if text ~= view.legacyTimerText then
+        view.castTime:SetText(text)
+        view.legacyTimerText = text
+    end
+end
+
+-- Size and texts -------------------------------------------------------------------------------
+
 function Runtime:ApplyCastLayout(view, healthWidth)
     local width = PlateTypes:Value(view, "castWidth", healthWidth)
     local height = PlateTypes:Value(view, "castHeight", Config.castHeight)
-    local iconSize = PlateTypes:Value(view, "castIconSize", Config.castIconSize)
-    local x = PlateTypes:Value(view, "castX", 0)
-    local y = PlateTypes:Value(view, "castY", 0)
+    local icon = PlateTypes:Value(view, "castIconSize", Config.castIconSize)
     view.cast:SetSize(width, height)
-    view.castIconFrame:SetSize(iconSize, iconSize)
+    view.castIconFrame:SetSize(icon, icon)
     view.cast:ClearAllPoints()
-    view.cast:SetPoint("TOP", view.healthForeground, "BOTTOM", x, y - Config.castGap)
+    view.cast:SetPoint("TOP", view.healthForeground, "BOTTOM", PlateTypes:Value(view, "castX", 0),
+        PlateTypes:Value(view, "castY", 0) - Config.castGap)
     view.interruptMarkerClip:SetSize(
-        FrameLayout:GetInterruptMarkerClipWidth(width, Config.castMarkerMaximumProgress, Config.castMarkerWidth),
-        height
-    )
+        PlateGeometry:KickClipWidth(width, Config.castMarkerMaximumProgress, Config.castMarkerWidth), height)
     view.interruptMarkerFrame:SetHeight(height)
     self:ApplyCastTextWidths(view)
 end
 
-function Runtime:UpdateCastTargets()
-    for unit, view in pairs(self.activePlates) do
-        if not view.friendlyPlayer then
-            self:ApplyCastTextWidths(view)
-            self:UpdateCastTarget(unit, view)
-        end
-    end
-end
-
+-- Room reserved per text: the timer fits about 2.6 digits, the target name a set
+-- number of characters.
 function Runtime:ApplyCastFonts(view)
-    local flags = Config.expresswayFontFlags
-    local size = Config.castFontSize
-    PlateTypes:ApplyFont(view, view.castText, "cast", Config.castFont, size, flags)
-    local timerSize = PlateTypes:ApplyFont(view, view.castTime, "castTime", Config.castFont, size, flags)
-    local targetSize = PlateTypes:ApplyFont(view, view.castTarget, "castTarget", Config.castFont, size, flags)
+    local font, size, flags = Config.castFont, Config.castFontSize, Config.expresswayFontFlags
+    PlateTypes:ApplyFont(view, view.castText, "cast", font, size, flags)
+    local timerSize = PlateTypes:ApplyFont(view, view.castTime, "castTime", font, size, flags)
+    local targetSize = PlateTypes:ApplyFont(view, view.castTarget, "castTarget", font, size, flags)
     view.castTimeVisible = PlateTypes:IsTextShown(view, "castTime", true)
     view.castTimerWidth = timerSize * 2.6
     view.castTargetWidth = targetSize * Config.castTargetMaxCharacters * 0.6
@@ -455,37 +417,10 @@ end
 function Runtime:ApplyCastTextWidths(view)
     local showTarget = not view.friendlyPlayer and Config.showCastTargetName and
         PlateTypes:IsTextShown(view, "castTarget", true)
-    local nameWidth, timerWidth, targetWidth = FrameLayout:GetCastTextWidths(
-        view.cast:GetWidth(),
-        Config.castTextLeftPadding + Config.castTimeRightPadding,
-        Config.castTargetTimerGap,
-        view.castTimeVisible and view.castTimerWidth or 0,
-        showTarget and view.castTargetWidth or 0
-    )
-    view.castText:SetWidth(nameWidth)
-    view.castTime:SetWidth(timerWidth)
-    view.castTarget:SetWidth(targetWidth)
-end
-
-function Runtime:UpdateLegacyCastProgress(view, elapsed)
-    local duration = view.castDuration
-
-    if not duration or not duration.legacy then
-        return
-    end
-
-    local total = duration:GetTotalDuration()
-    local remaining = duration:GetRemainingDuration()
-    local progress = view.isChannel and remaining or total - remaining
-
-    view.cast:SetValue(progress)
-    view.legacyTimerElapsed = (view.legacyTimerElapsed or 0) + (elapsed or 0)
-    if not view.legacyTimerText or view.legacyTimerElapsed >= 0.1 then
-        view.legacyTimerElapsed = view.legacyTimerElapsed % 0.1
-        local text = string.format("%.1f", remaining)
-        if view.legacyTimerText ~= text then
-            view.castTime:SetText(text)
-            view.legacyTimerText = text
-        end
-    end
+    local name, timer, target = PlateGeometry:CastTextWidths(view.cast:GetWidth(),
+        Config.castTextLeftPadding + Config.castTimeRightPadding, Config.castTargetTimerGap,
+        view.castTimeVisible and view.castTimerWidth or 0, showTarget and view.castTargetWidth or 0)
+    view.castText:SetWidth(name)
+    view.castTime:SetWidth(timer)
+    view.castTarget:SetWidth(target)
 end

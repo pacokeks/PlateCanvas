@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.8
+
+- Added a **Design** dropdown to the main menu. Choose **Classic**, **Round & Soft**, or **Flat & Dark** for the settings window. Changing designs reloads the UI and leaves your nameplates unchanged.
+- Added an optional main menu setting to draw NPC nameplates above player nameplates, even when a player is targeted.
+
 ## 1.0.7
 - **Blizzard threat %:** Enable this option in the main menu to see your threat relative to the tank's. While tanking, you see your threat relative to the next player on the threat list. Values can exceed 100%.
 - **Per-enemy fallback:** By default, enemies with a missing Blizzard percentage or one that rounds to zero show the scaled PlateCanvas percentage instead. This also applies when playing solo. Each nameplate switches back as soon as Blizzard provides a usable value. You can disable the fallback in the main menu.
