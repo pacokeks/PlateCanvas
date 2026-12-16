@@ -1,14 +1,18 @@
 local _, namespace = ...
 
+-- Blizzard plate mode: Blizzard draws the plates and PlateCanvas only tints the health
+-- bars of attackable units with its own colors. A tint remembers which plate, unit
+-- frame and bar it painted, so the color is handed back only to that same bar.
+
+local NameplateCVars = namespace.NameplateCVars
 local BlizzardRuntime = {}
-local NameplateStacking = namespace.NameplateStacking
-local recordsByUnit = {}
-local recordsByFrame = {}
-local eventFrame
-local enabled = false
-local hooked = false
-local restoring = false
-local zoneSettingsPending
+namespace.BlizzardRuntime = BlizzardRuntime
+
+local tintByUnit, tintByFrame = {}, {}
+local active, hookInstalled, handingBack = false, false, false
+local zonePending
+local listener
+
 local EVENTS = {
     "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED",
     "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD",
@@ -20,272 +24,185 @@ local EVENTS = {
     "UPDATE_SHAPESHIFT_FORM", "UNIT_AURA",
     "TRAIT_CONFIG_UPDATED", "SPELLS_CHANGED", "GROUP_ROSTER_UPDATE",
 }
-local ROLE_EVENTS = {
-    PLAYER_SPECIALIZATION_CHANGED = true,
-    PLAYER_ROLES_ASSIGNED = true,
-    UPDATE_SHAPESHIFT_FORM = true,
-    TRAIT_CONFIG_UPDATED = true,
-    SPELLS_CHANGED = true,
-    GROUP_ROSTER_UPDATE = true,
-}
 
-local function isAccessible(frame)
+local function usable(frame)
     return frame and not (frame.IsForbidden and frame:IsForbidden())
 end
 
-local function safeValue(value)
+local function readable(value)
     return namespace.DisplayText:SafeValue(value, nil)
 end
 
-local function getHealthBar(frame)
-    if not isAccessible(frame) then
-        return nil
-    end
-
-    return frame.healthBar or
-        (frame.HealthBarsContainer and frame.HealthBarsContainer.healthBar)
+local function healthBarOf(frame)
+    if not usable(frame) then return nil end
+    return frame.healthBar or (frame.HealthBarsContainer and frame.HealthBarsContainer.healthBar)
 end
 
-local function ownsRecord(record)
-    if not C_NamePlate or not C_NamePlate.GetNamePlateForUnit then
-        return false
-    end
+local function plateOf(unit)
+    return C_NamePlate and C_NamePlate.GetNamePlateForUnit and C_NamePlate.GetNamePlateForUnit(unit)
+end
 
-    local plate = C_NamePlate.GetNamePlateForUnit(record.unit)
-    if plate ~= record.plate or not isAccessible(plate) then
-        return false
-    end
-
+-- Whether the plate, frame and bar the tint painted still belong to its unit.
+local function stillOwned(tint)
+    if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return false end
+    local plate = C_NamePlate.GetNamePlateForUnit(tint.unit)
+    if plate ~= tint.plate or not usable(plate) then return false end
     local frame = plate.UnitFrame
-    if frame ~= record.frame or not isAccessible(frame) then
-        return false
-    end
-
-    return safeValue(frame.unit) == record.unit and
-        getHealthBar(frame) == record.bar and isAccessible(record.bar)
+    if frame ~= tint.frame or not usable(frame) then return false end
+    return readable(frame.unit) == tint.unit and healthBarOf(frame) == tint.bar and usable(tint.bar)
 end
 
-local function restoreColor(record)
-    if not record.colored or not ownsRecord(record) then
-        return
-    end
-
-    record.colored = false
+-- Lets Blizzard color the bar again; the hook must not repaint it meanwhile.
+local function handBack(tint)
+    if not (tint.painted and stillOwned(tint)) then return end
+    tint.painted = false
     if CompactUnitFrame_UpdateHealthColor then
-        restoring = true
-        CompactUnitFrame_UpdateHealthColor(record.frame)
-        restoring = false
+        handingBack = true
+        CompactUnitFrame_UpdateHealthColor(tint.frame)
+        handingBack = false
     end
 end
 
-local function removeRecord(unit)
-    local record = recordsByUnit[unit]
-    if not record then
-        return
-    end
-
-    recordsByUnit[unit] = nil
-    if recordsByFrame[record.frame] == record then
-        recordsByFrame[record.frame] = nil
-    end
-    restoreColor(record)
+local function forget(unit)
+    local tint = tintByUnit[unit]
+    if not tint then return end
+    tintByUnit[unit] = nil
+    if tintByFrame[tint.frame] == tint then tintByFrame[tint.frame] = nil end
+    handBack(tint)
 end
 
-local function clearRecords()
-    for unit in pairs(recordsByUnit) do
-        removeRecord(unit)
-    end
+local function forgetAll()
+    for unit in pairs(tintByUnit) do forget(unit) end
 end
 
-local function updateRecord(record)
-    if not enabled then
-        return
-    end
-    if not ownsRecord(record) then
-        removeRecord(record.unit)
-        return
-    end
+local function paint(tint)
+    if not active then return end
+    if not stillOwned(tint) then return forget(tint.unit) end
+    if not (UnitCanAttack and readable(UnitCanAttack("player", tint.unit))) then return handBack(tint) end
 
-    local canAttack = UnitCanAttack and
-        safeValue(UnitCanAttack("player", record.unit))
-    if not canAttack then
-        restoreColor(record)
-        return
-    end
-
-    if not record.identity then
-        record.identity = namespace.Runtime:BuildPlateIdentity(record.unit)
-    end
-
-    local color = namespace.Runtime:GetHealthColor(
-        record.unit,
-        record.identity
-    )
-    if color then
-        local _, _, _, alpha = record.bar:GetStatusBarColor()
-        record.bar:SetStatusBarColor(color[1], color[2], color[3], alpha)
-        record.colored = true
-    end
+    local Runtime = namespace.Runtime
+    tint.identity = tint.identity or Runtime:BuildPlateIdentity(tint.unit)
+    local color = Runtime:GetHealthColor(tint.unit, tint.identity)
+    if not color then return end
+    -- Blizzard's own alpha is kept.
+    local _, _, _, alpha = tint.bar:GetStatusBarColor()
+    tint.bar:SetStatusBarColor(color[1], color[2], color[3], alpha)
+    tint.painted = true
 end
 
-local function addPlate(unit)
-    if not enabled or not unit or not C_NamePlate or
-        not C_NamePlate.GetNamePlateForUnit then
-        return
-    end
-
-    removeRecord(unit)
-    local plate = C_NamePlate.GetNamePlateForUnit(unit)
-    if not isAccessible(plate) then
-        return
-    end
-
+local function track(unit)
+    if not (active and unit and C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return end
+    forget(unit)
+    local plate = plateOf(unit)
+    if not usable(plate) then return end
     local frame = plate.UnitFrame
-    local bar = getHealthBar(frame)
-    if not bar or not isAccessible(bar) or
-        safeValue(frame.unit) ~= unit then
-        return
-    end
-
-    local oldRecord = recordsByFrame[frame]
-    if oldRecord then
-        removeRecord(oldRecord.unit)
-    end
-
-    local record = {unit = unit, plate = plate, frame = frame, bar = bar}
-    recordsByUnit[unit] = record
-    recordsByFrame[frame] = record
-    updateRecord(record)
+    local bar = healthBarOf(frame)
+    if not (bar and usable(bar)) or readable(frame.unit) ~= unit then return end
+    -- A recycled unit frame drops the tint of the unit it showed before.
+    local previous = tintByFrame[frame]
+    if previous then forget(previous.unit) end
+    local tint = {unit = unit, plate = plate, frame = frame, bar = bar}
+    tintByUnit[unit], tintByFrame[frame] = tint, tint
+    paint(tint)
 end
 
-local function discoverPlates()
-    if not C_NamePlate or not C_NamePlate.GetNamePlates then
-        return
-    end
-
+local function trackVisible()
+    if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
     for _, plate in pairs(C_NamePlate.GetNamePlates()) do
-        if isAccessible(plate) then
-            local frame = plate.UnitFrame
-            if isAccessible(frame) then
-                local unit = safeValue(frame.unit)
-                if unit then
-                    addPlate(unit)
-                end
-            end
-        end
+        local frame = usable(plate) and plate.UnitFrame
+        local unit = usable(frame) and readable(frame.unit)
+        if unit then track(unit) end
     end
 end
 
 function BlizzardRuntime:ApplyColors()
-    if not enabled then
-        return
-    end
+    if not active then return end
     namespace.Runtime:ClearThreatColorCache()
-
-    for _, record in pairs(recordsByUnit) do
-        updateRecord(record)
-    end
+    for _, tint in pairs(tintByUnit) do paint(tint) end
 end
 
+local function roleChanged()
+    namespace.Runtime:RefreshPlayerRole()
+    BlizzardRuntime:ApplyColors()
+end
+
+local HANDLERS = {
+    NAME_PLATE_UNIT_ADDED = track,
+    NAME_PLATE_UNIT_REMOVED = forget,
+    PLAYER_LEAVING_WORLD = forgetAll,
+    PLAYER_ENTERING_WORLD = function()
+        forgetAll()
+        namespace.Runtime:RefreshPlayerRole()
+        trackVisible()
+    end,
+    -- Player auras matter only for the role guess (tank stances and forms).
+    UNIT_AURA = function(unit)
+        if unit ~= "player" then return end
+        local Runtime = namespace.Runtime
+        local before = Runtime.playerRole
+        if Runtime:RefreshPlayerRole() ~= before then BlizzardRuntime:ApplyColors() end
+    end,
+    PLAYER_SPECIALIZATION_CHANGED = roleChanged, PLAYER_ROLES_ASSIGNED = roleChanged,
+    UPDATE_SHAPESHIFT_FORM = roleChanged, TRAIT_CONFIG_UPDATED = roleChanged,
+    SPELLS_CHANGED = roleChanged, GROUP_ROSTER_UPDATE = roleChanged,
+}
+
 local function onEvent(_, event, unit)
-    if not enabled then
-        return
+    if not active then return end
+    if event == "PLAYER_UPDATE_RESTING" or NameplateCVars:Due(event, zonePending) then
+        zonePending = not NameplateCVars:ApplyZone()
     end
-    if event == "PLAYER_UPDATE_RESTING" or NameplateStacking:ShouldApplyOnEvent(event, zoneSettingsPending) then
-        zoneSettingsPending = not NameplateStacking:ApplyZoneSettings()
-    end
-    if event == "UNIT_AURA" then
-        if unit == "player" then
-            local runtime = namespace.Runtime
-            local role = runtime.playerRole
-            if runtime:RefreshPlayerRole() ~= role then BlizzardRuntime:ApplyColors() end
-        end
-        return
-    end
-    if event == "NAME_PLATE_UNIT_ADDED" then
-        addPlate(unit)
-    elseif event == "NAME_PLATE_UNIT_REMOVED" then
-        removeRecord(unit)
-    elseif event == "PLAYER_LEAVING_WORLD" then
-        clearRecords()
-    elseif event == "PLAYER_ENTERING_WORLD" then
-        clearRecords()
-        namespace.Runtime:RefreshPlayerRole()
-        discoverPlates()
-    elseif ROLE_EVENTS[event] then
-        namespace.Runtime:RefreshPlayerRole()
-        BlizzardRuntime:ApplyColors()
-    elseif unit then
-        local record = recordsByUnit[unit]
-        if record then
-            if event == "UNIT_CLASSIFICATION_CHANGED" then
-                record.identity = nil
-            end
-            updateRecord(record)
-        end
-    else
-        BlizzardRuntime:ApplyColors()
-    end
+    local handler = HANDLERS[event]
+    if handler then return handler(unit) end
+    if not unit then return BlizzardRuntime:ApplyColors() end
+    local tint = tintByUnit[unit]
+    if not tint then return end
+    if event == "UNIT_CLASSIFICATION_CHANGED" then tint.identity = nil end
+    paint(tint)
+end
+
+-- Blizzard recolors its bars on its own; the hook paints ours over it right after.
+local function afterBlizzardColor(frame)
+    if not active or handingBack then return end
+    local tint = tintByFrame[frame]
+    if tint then paint(tint) end
 end
 
 function BlizzardRuntime:Enable()
-    if enabled then
-        self:ApplyColors()
-        return
+    if active then return self:ApplyColors() end
+    active = true
+    zonePending = not NameplateCVars:ApplyZone()
+    if not hookInstalled and hooksecurefunc and CompactUnitFrame_UpdateHealthColor then
+        hooksecurefunc("CompactUnitFrame_UpdateHealthColor", afterBlizzardColor)
+        hookInstalled = true
     end
-
-    enabled = true
-    zoneSettingsPending = not NameplateStacking:ApplyZoneSettings()
-    if not hooked and hooksecurefunc and
-        CompactUnitFrame_UpdateHealthColor then
-        hooksecurefunc("CompactUnitFrame_UpdateHealthColor", function(frame)
-            if not enabled or restoring then
-                return
-            end
-            local record = recordsByFrame[frame]
-            if record then
-                updateRecord(record)
-            end
-        end)
-        hooked = true
+    if not listener then
+        listener = CreateFrame("Frame")
+        listener:SetScript("OnEvent", onEvent)
     end
-
-    if not eventFrame then
-        eventFrame = CreateFrame("Frame")
-        eventFrame:SetScript("OnEvent", onEvent)
+    local Client = namespace.Client
+    for _, event in ipairs(Client:SupportedEvents(EVENTS, Client:Flavor())) do
+        pcall(listener.RegisterEvent, listener, event)
     end
-
-    local compatibility = namespace.Compatibility
-    local events = compatibility:FilterEvents(
-        EVENTS,
-        compatibility:GetCurrentFlavor()
-    )
-    for _, event in ipairs(events) do
-        pcall(eventFrame.RegisterEvent, eventFrame, event)
-    end
-
     namespace.Runtime:RefreshPlayerRole()
-    discoverPlates()
+    trackVisible()
 end
 
 function BlizzardRuntime:Disable()
-    enabled = false
-    if eventFrame then
-        eventFrame:UnregisterAllEvents()
-    end
-    clearRecords()
+    active = false
+    if listener then listener:UnregisterAllEvents() end
+    forgetAll()
 end
 
--- Core also calls these after a setting changes. They only affect the custom
--- renderer: the value is saved and applies after switching back, so do nothing here.
+-- Settings of the custom plates: they are saved and take effect once custom plates are
+-- back, so Blizzard mode has nothing to redraw.
+local function ignore() end
 for _, method in ipairs({
     "ApplyAuraSettings", "ApplyBuffSize", "ApplyDebuffSize", "ApplyFonts", "ApplyTextPositions",
     "RefreshClassificationMarkers", "RefreshFactionBadges", "RefreshImportantCasts",
     "RefreshQuestieIcons", "UpdateCastTargets", "UpdateSelectionIndicators",
 }) do
-    BlizzardRuntime[method] = function() end
+    BlizzardRuntime[method] = ignore
 end
-
-namespace.BlizzardRuntime = BlizzardRuntime
 
 return BlizzardRuntime

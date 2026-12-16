@@ -1,185 +1,155 @@
 local _, namespace = ...
 
--- Who a plate belongs to: role, unit category, identity, fixates and threat.
+-- Who a plate belongs to: the player's role, the unit's category and identity,
+-- fixates on the player, threat state and quest units.
 
 local Runtime = namespace.Runtime
 local Shared = namespace.RuntimeShared
-local CombatState = namespace.CombatState
-local Compatibility = namespace.Compatibility
+local Client = namespace.Client
 local Config = namespace.Config
 local DisplayText = namespace.DisplayText
-local NpcClassification = namespace.NpcClassification
+local UnitStyle = namespace.UnitStyle
 local Rules = namespace.Rules
 local canAccessValue = Shared.canAccessValue
-local furnitureNames = {
-    stuhl = true,
-    bank = true,
-    holzstuhl = true,
-    steinbank = true,
-    ["Hoher Lehnstuhl"] = true,
-    ["kurzer holzsitz"] = true,
-}
 
-local function isFurnitureName(name)
-    if type(name) ~= "string" then return false end
-    local normalized = name:lower():gsub("%s+", " "):match("^%s*(.-)%s*$")
-    return furnitureNames[normalized] == true
+local function safe(value, fallback)
+    return DisplayText:SafeValue(value, fallback)
 end
 
-function Runtime:GetPlateIdentity(view, builder)
-    if not view.identity then
-        view.identity = builder()
+-- Player role --------------------------------------------------------------------------------
+
+local function assignedRole()
+    local role = UnitGroupRolesAssigned and UnitGroupRolesAssigned("player") or "NONE"
+    if role ~= "TANK" and GetPartyAssignment and GetPartyAssignment("MAINTANK", "player") then return "TANK" end
+    return role
+end
+
+local function talentRole()
+    local spec = GetSpecialization and GetSpecialization()
+    if spec and GetSpecializationRole then return GetSpecializationRole(spec) end
+    if GetActiveTalentGroup and GetTalentGroupRole then return GetTalentGroupRole(GetActiveTalentGroup()) end
+end
+
+-- Forever has no specs: defensive stance, bear forms and Righteous Fury mean tanking.
+local function foreverTankGuess()
+    local class = UnitClass and select(2, UnitClass("player"))
+    local form = GetShapeshiftFormID and GetShapeshiftFormID()
+    if class == "WARRIOR" and form == 18 or class == "DRUID" and (form == 5 or form == 8) then return "TANK" end
+    if class == "PALADIN" and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID and
+        safe(C_UnitAuras.GetPlayerAuraBySpellID(25780), nil) then
+        return "TANK"
     end
-
-    return view.identity
 end
 
+-- Cached until RefreshPlayerRole; a role picked in the group finder wins over the guess.
 function Runtime:GetPlayerRole()
-    if self.playerRole then
-        return self.playerRole
+    if self.playerRole then return self.playerRole end
+    local assigned = assignedRole()
+    if assigned and assigned ~= "NONE" then
+        self.playerRole = assigned
+    else
+        local guessed = talentRole()
+        if not guessed and Client:Flavor() == "forever" then guessed = foreverTankGuess() end
+        self.playerRole = guessed or "DAMAGER"
     end
-
-    local assignedRole = UnitGroupRolesAssigned and
-        UnitGroupRolesAssigned("player") or "NONE"
-    if assignedRole ~= "TANK" and GetPartyAssignment and
-        GetPartyAssignment("MAINTANK", "player") then
-        assignedRole = "TANK"
-    end
-    local specializationIndex = GetSpecialization and GetSpecialization()
-    local specializationRole
-    if specializationIndex and GetSpecializationRole then
-        specializationRole = GetSpecializationRole(specializationIndex)
-    elseif GetActiveTalentGroup and GetTalentGroupRole then
-        specializationRole = GetTalentGroupRole(GetActiveTalentGroup())
-    end
-    if (not assignedRole or assignedRole == "NONE") and not specializationRole and
-        Compatibility:GetCurrentFlavor() == "forever" then
-        local class = UnitClass and select(2, UnitClass("player"))
-        local form = GetShapeshiftFormID and GetShapeshiftFormID()
-        if (class == "WARRIOR" and form == 18) or
-            (class == "DRUID" and (form == 5 or form == 8)) then
-            specializationRole = "TANK"
-        elseif class == "PALADIN" and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID and
-            DisplayText:SafeValue(C_UnitAuras.GetPlayerAuraBySpellID(25780), nil) then
-            specializationRole = "TANK"
-        end
-    end
-
-    self.playerRole = Compatibility:ResolvePlayerRole(
-        assignedRole,
-        specializationRole
-    )
-
     return self.playerRole
 end
 
 function Runtime:RefreshPlayerRole()
     self.playerRole = nil
-
     return self:GetPlayerRole()
 end
 
+-- Unit category and identity -------------------------------------------------------------------
+
+-- Seat objects whose name plates are hidden (German client names).
+local FURNITURE = {
+    stuhl = true, bank = true, holzstuhl = true, steinbank = true, holzbank = true,
+    ["hoher lehnstuhl"] = true, ["kurzer holzsitz"] = true,
+}
+
+local function isFurniture(name)
+    if type(name) ~= "string" then return false end
+    return FURNITURE[name:lower():gsub("%s+", " "):match("^%s*(.-)%s*$")] == true
+end
+
+-- The client's localized creature type name, or the English one.
+local function creatureTypeName(id, english)
+    local info = C_CreatureInfo and C_CreatureInfo.GetCreatureTypeInfo and C_CreatureInfo.GetCreatureTypeInfo(id)
+    return info and info.name or english
+end
+
+local function unitFlag(test, unit)
+    return safe(test and test(unit), false)
+end
+
+function Runtime:GetPlateIdentity(view, build)
+    view.identity = view.identity or build()
+    return view.identity
+end
+
+-- Players have no category.
 function Runtime:GetUnitCategory(unit)
-    local isPlayer = DisplayText:SafeValue(
-        UnitIsPlayer and UnitIsPlayer(unit), nil
-    )
+    local isPlayer = safe(UnitIsPlayer and UnitIsPlayer(unit), nil)
     if isPlayer == true then return nil end
-
-    local creatureType, creatureTypeID
-    if UnitCreatureType then
-        creatureType, creatureTypeID = UnitCreatureType(unit)
-    end
-    creatureType = DisplayText:SafeValue(creatureType, nil)
-    creatureTypeID = DisplayText:SafeValue(creatureTypeID, nil)
-    local getCreatureTypeInfo = C_CreatureInfo and C_CreatureInfo.GetCreatureTypeInfo
-    local totemType = getCreatureTypeInfo and getCreatureTypeInfo(11)
-    local critterType = getCreatureTypeInfo and getCreatureTypeInfo(8)
-    local totemName = totemType and totemType.name or "Totem"
-    local critterName = critterType and critterType.name or "Critter"
-
-    return NpcClassification:GetUnitCategory({
+    local creature, creatureID
+    if UnitCreatureType then creature, creatureID = UnitCreatureType(unit) end
+    creature = safe(creature, nil)
+    return UnitStyle:Category({
         isPlayer = isPlayer,
-        creatureType = creatureType,
-        creatureTypeID = creatureTypeID,
-        isTotem = creatureType == totemName,
-        isCritter = creatureType == critterName,
-        isWildPet = DisplayText:SafeValue(UnitIsWildBattlePet and UnitIsWildBattlePet(unit), false),
-        isPet = DisplayText:SafeValue(
-            UnitIsOtherPlayersPet and UnitIsOtherPlayersPet(unit), false
-        ),
-        playerControlled = DisplayText:SafeValue(
-            UnitPlayerControlled and UnitPlayerControlled(unit), false
-        ),
+        creatureType = creature,
+        creatureTypeID = safe(creatureID, nil),
+        isTotem = creature == creatureTypeName(11, "Totem"),
+        isCritter = creature == creatureTypeName(8, "Critter"),
+        isWildPet = unitFlag(UnitIsWildBattlePet, unit),
+        isPet = unitFlag(UnitIsOtherPlayersPet, unit),
+        playerControlled = unitFlag(UnitPlayerControlled, unit),
     })
 end
 
-function Runtime:BuildPlateIdentity(unit)
-    local flavor = Compatibility:GetCurrentFlavor()
-    local classification = DisplayText:SafeValue(
-        UnitClassification(unit),
-        "normal"
-    )
-    local effectiveLevel = DisplayText:SafeValue(
-        UnitEffectiveLevel and UnitEffectiveLevel(unit) or UnitLevel(unit),
-        nil
-    )
-    local rawPowerType, rawPowerToken = UnitPowerType(unit)
-    local powerType = DisplayText:SafeValue(
-        rawPowerType,
-        nil
-    )
-    local powerToken = DisplayText:SafeValue(
-        rawPowerToken,
-        nil
-    )
-    local classBase = DisplayText:SafeValue(
-        UnitClassBase and UnitClassBase(unit) or select(2, UnitClass(unit)),
-        nil
-    )
-    local isLieutenant = DisplayText:SafeValue(
-        flavor == "retail" and UnitIsLieutenant and
-            UnitIsLieutenant(unit) or false,
-        false
-    )
-    local profileColorKey = NpcClassification:GetColorKey({
+local function unitRank(unit, flavor, classification)
+    local powerType, powerToken = UnitPowerType(unit)
+    return UnitStyle:Rank({
         playerLevel = UnitLevel("player"),
-        effectiveLevel = effectiveLevel,
-        isLieutenant = isLieutenant,
-        classBase = classBase,
-        powerType = powerType,
-        powerToken = powerToken,
+        effectiveLevel = safe(UnitEffectiveLevel and UnitEffectiveLevel(unit) or UnitLevel(unit), nil),
+        isLieutenant = safe(flavor == "retail" and UnitIsLieutenant and UnitIsLieutenant(unit) or false, false),
+        classBase = safe(UnitClassBase and UnitClassBase(unit) or select(2, UnitClass(unit)), nil),
+        powerType = safe(powerType, nil),
+        powerToken = safe(powerToken, nil),
         manaPowerType = Enum.PowerType.Mana,
         classification = classification,
     }, flavor)
-    local appearanceClassification = classification
+end
 
-    if profileColorKey == "boss" then
-        appearanceClassification = "worldboss"
-    elseif profileColorKey == "miniboss" then
-        appearanceClassification = "rareelite"
-    end
+-- Boss and miniboss ranks take the look of world bosses and rare elites.
+local RANK_LOOK = {boss = "worldboss", miniboss = "rareelite"}
 
+function Runtime:BuildPlateIdentity(unit)
+    local flavor = Client:Flavor()
+    local classification = safe(UnitClassification(unit), "normal")
+    local rank = unitRank(unit, flavor, classification)
     local rawName, surname = UnitName(unit)
     local npcID = namespace.GetProfileNpcId(unit)
     local rule = Rules.npcs[npcID]
-    local isPlayer = DisplayText:SafeValue(UnitIsPlayer(unit), nil)
-    local profileName = DisplayText:SafeValue(rawName, nil)
+    local ruleName = rule and rule.name
+    local isPlayer = safe(UnitIsPlayer(unit), nil)
+    local readableName = safe(rawName, nil)
+
     local name
     if isPlayer then
         name = DisplayText:FormatPlayerName(rawName, surname, flavor)
-    elseif not (Config.hideFurnitureNames and
-        (isFurnitureName(profileName) or isFurnitureName(rule and rule.name))) then
-        name = DisplayText:FormatNpcName(rule and rule.name or rawName, classification, flavor)
+    elseif not (Config.hideFurnitureNames and (isFurniture(readableName) or isFurniture(ruleName))) then
+        name = DisplayText:FormatNpcName(ruleName or rawName, classification, flavor)
     end
 
     return {
         profileNpcId = npcID,
-        profileName = profileName and profileName:lower() or nil,
+        profileName = readableName and readableName:lower() or nil,
         unitCategory = self:GetUnitCategory(unit),
-        appearanceClassification = appearanceClassification,
-        isCaster = profileColorKey == "caster",
+        appearanceClassification = RANK_LOOK[rank] or classification,
+        isCaster = rank == "caster",
         isPlayer = isPlayer or false,
-        reaction = DisplayText:SafeValue(UnitReaction(unit, "player"), nil),
+        reaction = safe(UnitReaction(unit, "player"), nil),
         name = name,
     }
 end
@@ -258,7 +228,7 @@ function Runtime:GetCurrentThreatState(unit, threatStatus)
     if (threatStatus == nil or threatStatus <= 1) and UnitAffectingCombat then
         inCombat = DisplayText:SafeValue(UnitAffectingCombat(unit), nil)
     end
-    local state = CombatState:GetThreatState(role, threatStatus, isInGroup, inCombat)
+    local state = UnitStyle:ThreatState(role, threatStatus, isInGroup, inCombat)
     if state == "safe" or not isInGroup or role == "TANK" or
         (threatStatus ~= 0 and threatStatus ~= 1) or not IsInInstance then
         return state
@@ -283,22 +253,14 @@ function Runtime:GetCurrentThreatState(unit, threatStatus)
     return "dpsNoTank"
 end
 
+-- Quest units count as such only while they are not fighting.
 function Runtime:IsQuestUnitOutOfCombat(unit)
-    local isQuestUnit
-
+    local related
     if C_QuestLog and C_QuestLog.UnitIsRelatedToActiveQuest then
-        isQuestUnit = C_QuestLog.UnitIsRelatedToActiveQuest(unit)
+        related = C_QuestLog.UnitIsRelatedToActiveQuest(unit)
     elseif UnitIsQuestBoss then
-        isQuestUnit = UnitIsQuestBoss(unit)
+        related = UnitIsQuestBoss(unit)
     end
-
-    if not DisplayText:SafeValue(isQuestUnit, false) then
-        return false
-    end
-
-    if not UnitAffectingCombat then
-        return true
-    end
-
-    return not DisplayText:SafeValue(UnitAffectingCombat(unit), true)
+    if not safe(related, false) then return false end
+    return not (UnitAffectingCombat and safe(UnitAffectingCombat(unit), true))
 end

@@ -1,113 +1,143 @@
 local _, namespace = ...
 
--- Attaching, tracking and releasing plates, friendly plates and Blizzard frames.
+-- Which plates get a PlateCanvas view: attaching, retrying, releasing, friendly player
+-- plates left to Blizzard, and hiding Blizzard's own unit frame behind a view.
 
 local Runtime = namespace.Runtime
 local Shared = namespace.RuntimeShared
 local Config = namespace.Config
 local DisplayText = namespace.DisplayText
-local FriendlyNameStyle = namespace.FriendlyNameStyle
+local FriendlyNames = namespace.FriendlyNames
 local PlateTypes = namespace.PlateTypes
-local NameplateStacking = namespace.NameplateStacking
+local NameplateCVars = namespace.NameplateCVars
 local TextSettings = namespace.TextSettings
 local friendlyNpcOption = namespace.GetFriendlyNpcOption
-local VISIBLE_PLATE_SCAN_INTERVAL = Shared.VISIBLE_PLATE_SCAN_INTERVAL
 local hasNpcName = Shared.hasNpcName
 local getPlateUnit = Shared.getPlateUnit
-local createPlateView = Shared.createPlateView
 
 local PLATE_ATTACH_TIMEOUT = 2
 
-function Runtime:InstallBlizzardFrameSuppression(view, installHook)
-    local unitFrame = view and view.blizzardUnitFrame
+-- Hiding Blizzard's unit frame -------------------------------------------------------------
 
-    if not unitFrame then
-        return
-    end
-
-    -- Blizzard pools visual frames independently from base nameplates.
+-- Blizzard pools unit frames apart from the plates, so the hiding state lives per unit
+-- frame and names the view that owns it. While owned, Blizzard's own SetAlpha and Show
+-- calls are answered by fading the frame out again.
+local function hidingState(self, unitFrame)
     local state = self.blizzardFrameStates[unitFrame]
-
     if not state then
         state = {}
         self.blizzardFrameStates[unitFrame] = state
     end
-
-    if state.hooked then
-        return state
-    end
-
-    local hook = installHook or hooksecurefunc
-
-    if not hook then
-        return state
-    end
-
-    local function suppress(_, alpha)
-        if state.owner and not state.settingAlpha and
-            DisplayText:SafeValue(alpha, nil) ~= 0 and
-            not (unitFrame.IsForbidden and unitFrame:IsForbidden()) then
-            state.settingAlpha = true
-            unitFrame:SetAlpha(0)
-            state.settingAlpha = nil
+    if state.hooked or not hooksecurefunc then return state end
+    local function keepHidden(_, alpha)
+        if not state.owner or state.settingAlpha then return end
+        if DisplayText:SafeValue(alpha, nil) == 0 or (unitFrame.IsForbidden and unitFrame:IsForbidden()) then
+            return
         end
+        state.settingAlpha = true
+        unitFrame:SetAlpha(0)
+        state.settingAlpha = nil
     end
-    hook(unitFrame, "SetAlpha", suppress)
-    hook(unitFrame, "Show", suppress)
+    hooksecurefunc(unitFrame, "SetAlpha", keepHidden)
+    hooksecurefunc(unitFrame, "Show", keepHidden)
     state.hooked = true
-
     return state
 end
 
-function Runtime:SetBlizzardFrameHidden(view, shouldHide)
+function Runtime:SetBlizzardFrameHidden(view, hide)
     local unitFrame = view and view.blizzardUnitFrame
-
-    if not unitFrame then
-        return
-    end
-
+    if not unitFrame then return end
     local forbidden = unitFrame.IsForbidden and unitFrame:IsForbidden()
-    if shouldHide then
+    if hide then
         if forbidden then return end
-        local state = self:InstallBlizzardFrameSuppression(view)
-
-        if not state.owner then
-            state.alpha = DisplayText:SafeValue(unitFrame:GetAlpha(), nil)
-        end
-
+        local state = hidingState(self, unitFrame)
+        -- The first owner remembers Blizzard's alpha for handing the frame back.
+        if not state.owner then state.alpha = DisplayText:SafeValue(unitFrame:GetAlpha(), nil) end
         state.owner = view
         unitFrame:SetAlpha(0)
         return
     end
-
     local state = self.blizzardFrameStates[unitFrame]
-
-    if not state or state.owner ~= view then
-        return
-    end
-
+    if not (state and state.owner == view) then return end
     state.owner = nil
     if not forbidden then unitFrame:SetAlpha(state.alpha or 1) end
     state.alpha = nil
 end
 
+-- Friendly player plates in combat ------------------------------------------------------------
+
+-- Protected friendly player plates stay Blizzard's; PlateCanvas only styles their font
+-- objects and faction badge until combat ends.
 function Runtime:AddFriendlyPlate(unit, basePlate)
     self.friendlyPlates[unit] = basePlate or true
-    FriendlyNameStyle:ApplyFontObjects(self:GetFriendlyFontObjects())
+    FriendlyNames:StyleFontObjects(self:GetFriendlyFontObjects())
     self:UpdateFactionBadge(unit)
 end
 
+-- Returns whether the unit had such a plate.
 function Runtime:RemoveFriendlyPlate(unit)
-    if not self.friendlyPlates[unit] then
-        return false
-    end
-
+    if not self.friendlyPlates[unit] then return false end
     self.friendlyPlates[unit] = nil
-    local badge = self.friendlyFactionBadges[unit]
-    if badge then badge:Hide() end
+    if self.friendlyFactionBadges[unit] then self.friendlyFactionBadges[unit]:Hide() end
     self.friendlyFactionBadges[unit] = nil
-
     return true
+end
+
+local FRIENDLY_FONTS = {"SystemFont_NamePlate", "SystemFont_NamePlate_Outlined"}
+
+function Runtime:GetFriendlyFontObjects()
+    local fonts = {}
+    for _, name in ipairs(FRIENDLY_FONTS) do
+        if _G[name] then fonts[#fonts + 1] = _G[name] end
+    end
+    return fonts
+end
+
+function Runtime:RefreshFriendlyPresentation()
+    FriendlyNames:StyleFontObjects(self:GetFriendlyFontObjects())
+    self:RefreshFactionBadges()
+    return true
+end
+
+-- Attaching -------------------------------------------------------------------------------------
+
+-- Sets up a view for a unit whose plate is ready, and fills it with the unit's state.
+-- kind holds friendlyNpc, friendlyPlayer and neutralNpc.
+local function attachView(self, unit, basePlate, guid, kind)
+    local view = self:AcquirePlateView(basePlate, Shared.createPlateView)
+    -- A pooled view may still be listed under the unit it showed before.
+    if view.unit ~= unit and self.activePlates[view.unit] == view then self:RemovePlate(view.unit) end
+    view.plateGUID = guid
+    view.friendlyNpc, view.friendlyPlayer, view.neutralNpc = kind.friendlyNpc, kind.friendlyPlayer, kind.neutralNpc
+    view.npcTitleText = nil
+    self:ApplyNpcPresentation(view)
+    self:PreparePlateView(view, unit, basePlate)
+    self:ApplyTextPosition(view, "name")
+    self:ApplyHealthTextFonts(view)
+    self:ApplyHealthTextPositions(view)
+    if kind.friendlyNpc or kind.friendlyPlayer then
+        view.name:SetText(view.identity.name)
+        view.identityNameApplied = true
+    end
+    self.activePlates[unit] = view
+
+    if kind.friendlyNpc then self:SetNpcTitle(view, DisplayText:GetNpcTitle(unit)) end
+    if kind.friendlyPlayer then self:SetNpcTitle(view, FriendlyNames:Guild(unit)) end
+    self:UpdateFactionBadge(unit)
+    NameplateCVars:FitStacking(basePlate, view)
+    self:CreateNativeAuraContainers(view, unit)
+    self:UpdateSelectionIndicator(unit, view)
+    self:UpdateRaidTarget(unit)
+    self:UpdateFixate(unit, view)
+    self:UpdateHealth(unit)
+    self:UpdateCast(unit)
+    self:UpdateAuras(unit)
+    self:UpdateHoverIndicators()
+    self:UpdateLevelLabel(unit, view)
+    view:Show()
+    if Config.hideBlizzardFrame then self:SetBlizzardFrameHidden(view, true) end
+    self:RefreshUpdateDriver()
+    return view
 end
 
 -- Return false only when a later frame or unit update can complete attachment.
@@ -206,7 +236,7 @@ function Runtime:AddPlate(unit)
         view = nil
     end
     if view then
-        if friendlyPlayer and not view.npcTitleText then self:SetNpcTitle(view, FriendlyNameStyle:GetGuild(unit)) end
+        if friendlyPlayer and not view.npcTitleText then self:SetNpcTitle(view, FriendlyNames:Guild(unit)) end
         view.plateGUID = guid or view.plateGUID
         if Config.hideBlizzardFrame and DisplayText:SafeValue(unitFrame:GetAlpha(), 0) ~= 0 then
             self:SetBlizzardFrameHidden(view, true)
@@ -215,45 +245,11 @@ function Runtime:AddPlate(unit)
     end
     if (friendlyNpc or friendlyPlayer) and not hasNpcName(unit) then return false, "name-pending" end
 
-    view = self:AcquirePlateView(basePlate, createPlateView)
-    if view.unit ~= unit and self.activePlates[view.unit] == view then
-        self:RemovePlate(view.unit)
-    end
-    view.plateGUID = guid
-    view.friendlyNpc = friendlyNpc
-    view.friendlyPlayer = friendlyPlayer
-    view.neutralNpc = neutralNpc
-    view.npcTitleText = nil
-    self:ApplyNpcPresentation(view)
-    self:PreparePlateView(view, unit, basePlate)
-    self:ApplyTextPosition(view, "name")
-    self:ApplyHealthTextFonts(view)
-    self:ApplyHealthTextPositions(view)
-    if friendlyNpc or friendlyPlayer then
-        view.name:SetText(view.identity.name)
-        view.identityNameApplied = true
-    end
-
-    self.activePlates[unit] = view
-    if friendlyNpc then self:SetNpcTitle(view, DisplayText:GetNpcTitle(unit)) end
-    if friendlyPlayer then self:SetNpcTitle(view, FriendlyNameStyle:GetGuild(unit)) end
-    self:UpdateFactionBadge(unit)
-    NameplateStacking:ApplyBounds(basePlate, view)
-    self:CreateNativeAuraContainers(view, unit)
-
-    self:UpdateSelectionIndicator(unit, view)
-    self:UpdateRaidTarget(unit)
-    self:UpdateFixate(unit, view)
-    self:UpdateHealth(unit)
-    self:UpdateCast(unit)
-    self:UpdateAuras(unit)
-    self:UpdateHoverIndicators()
-    self:UpdateLevelLabel(unit, view)
-    view:Show()
-    if Config.hideBlizzardFrame then self:SetBlizzardFrameHidden(view, true) end
-    self:RefreshUpdateDriver()
-    -- Blizzard may finish laying out a pooled plate after its add callback.
-    view.npcRefreshAt = friendlyNpc and not settled and (GetTime() + VISIBLE_PLATE_SCAN_INTERVAL) or nil
+    view = attachView(self, unit, basePlate, guid,
+        {friendlyNpc = friendlyNpc, friendlyPlayer = friendlyPlayer, neutralNpc = neutralNpc})
+    -- Blizzard may finish laying out a pooled plate after its add callback; friendly NPCs
+    -- are attached once more after one scan interval.
+    view.npcRefreshAt = friendlyNpc and not settled and (GetTime() + Shared.VISIBLE_PLATE_SCAN_INTERVAL) or nil
     return nil, settled and "refreshed" or "attached"
 end
 
@@ -330,7 +326,7 @@ function Runtime:ApplyNpcPresentation(view)
     view.level:SetShown(PlateTypes:IsTextShown(view, "level", TextSettings:IsShown("level")))
     local showAuras = self:ShouldShowPlateAura(view, "showBuffs") or self:ShouldShowPlateAura(view, "showDebuffs")
     view.auraLayer:SetShown(showAuras)
-    view.importantBuffLayer:SetShown(showAuras or namespace.AuraDisplay:GetDispelMode(Config, view) ~= "off")
+    view.importantBuffLayer:SetShown(showAuras or namespace.AuraGroups:DispelMode(view) ~= "off")
     view.cast:SetAlpha(view.showCastBar and 1 or 0)
     view.castIconFrame:SetAlpha(view.showCastBar and 1 or 0)
     for _, border in ipairs(view.healthBorder) do border:SetShown(showBar and not view.roundedHealthTexture) end
@@ -347,25 +343,21 @@ function Runtime:SetNpcTitle(view, title)
         or (view.friendlyPlayer and namespace.plateDefaults.friendlyplayer.showGuild) or false))
 end
 
+-- Releasing ----------------------------------------------------------------------------------
+
+local CONTAINERS = {"auraContainer", "importantBuffContainer", "crowdControlContainer"}
+
 function Runtime:RemovePlate(unit)
     if self.pendingPlates[unit] then
         self.pendingPlates[unit] = nil
         self:RefreshUpdateDriver()
     end
-    if self:RemoveFriendlyPlate(unit) then
-        return
-    end
-
+    if self:RemoveFriendlyPlate(unit) then return end
     local view = self.activePlates[unit]
-
-    if not view then
-        return
-    end
+    if not view then return end
 
     self.activePlates[unit] = nil
-    view.unit = nil
-    view.plateGUID = nil
-    view.isTarget = false
+    view.unit, view.plateGUID, view.isTarget = nil, nil, false
     view:Hide()
     self:SetBlizzardFrameHidden(view, false)
     self:RefreshUpdateDriver()
@@ -376,18 +368,9 @@ function Runtime:RemovePlate(unit)
     self:SetCastingPlate(unit, view, false)
     self:CancelInterruptedCast(view)
     self:ClearKickIndicator(view)
-
-    if view.auraContainer then
-        view.auraContainer:SetEnabled(false)
+    for _, key in ipairs(CONTAINERS) do
+        if view[key] then view[key]:SetEnabled(false) end
     end
-
-    if view.importantBuffContainer then
-        view.importantBuffContainer:SetEnabled(false)
-    end
-    if view.crowdControlContainer then
-        view.crowdControlContainer:SetEnabled(false)
-    end
-
     view.auraLayer:Hide()
     view.importantBuffLayer:Hide()
 end
@@ -396,48 +379,12 @@ function Runtime:ReleaseAllPlates()
     self.visiblePlateElapsed = nil
     self.pendingPlates = {}
     self.friendlyNpcAttachPending = nil
+    -- Collected first: RemovePlate changes both tables.
     local units = {}
-
-    for unit in pairs(self.activePlates) do
-        units[#units + 1] = unit
+    for _, plates in ipairs({self.activePlates, self.friendlyPlates}) do
+        for unit in pairs(plates) do units[#units + 1] = unit end
     end
-
-    for unit in pairs(self.friendlyPlates) do
-        units[#units + 1] = unit
-    end
-
-    for _, unit in ipairs(units) do
-        self:RemovePlate(unit)
-    end
-
+    for _, unit in ipairs(units) do self:RemovePlate(unit) end
     self.castingPlates = {}
     self:RefreshUpdateDriver()
-end
-
-function Runtime:GetFriendlyFontObjects()
-    local fontObjects = {}
-
-    if SystemFont_NamePlate then
-        fontObjects[#fontObjects + 1] = SystemFont_NamePlate
-    end
-
-    if SystemFont_NamePlate_Outlined then
-        fontObjects[#fontObjects + 1] = SystemFont_NamePlate_Outlined
-    end
-
-    return fontObjects
-end
-
-function Runtime:RefreshFriendlyPresentation(
-    _,
-    _,
-    fontObjects
-)
-    FriendlyNameStyle:ApplyFontObjects(
-        fontObjects or self:GetFriendlyFontObjects()
-    )
-
-    self:RefreshFactionBadges()
-
-    return true
 end

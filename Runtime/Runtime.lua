@@ -1,40 +1,31 @@
 local _, namespace = ...
 
--- Custom nameplate renderer: shared state and the OnUpdate driver.
--- The Runtime table is extended by the other files in this folder.
-
+-- The custom plate renderer. This file holds its shared state and the OnUpdate
+-- switch; the other Runtime files add the rest of its methods.
 
 local Runtime = {
-    activePlates = {},
-    pendingPlates = {},
-    castingPlates = {},
-    friendlyPlates = {},
+    activePlates = {},        -- unit -> view
+    pendingPlates = {},       -- unit -> retry deadline
+    castingPlates = {},       -- unit -> view
+    friendlyPlates = {},      -- unit -> Blizzard plate left to Blizzard
     friendlyFactionBadges = {},
     pandemicButtons = setmetatable({}, {__mode = "k"}),
     blizzardFrameStates = setmetatable({}, {__mode = "k"}),
 }
 namespace.Runtime = Runtime
 
-function Runtime:AdvanceRefreshClock(current, elapsed, interval)
-    local accumulated = (current or 0) + elapsed
-
-    if accumulated >= interval then
-        return true, accumulated - interval
-    end
-
-    return false, accumulated
+-- Adds elapsed time to a clock; returns whether the interval passed and the carry.
+function Runtime:AdvanceRefreshClock(clock, elapsed, interval)
+    local total = (clock or 0) + elapsed
+    if total < interval then return false, total end
+    return true, total - interval
 end
 
+-- OnUpdate runs only while there is something to watch.
 function Runtime:RefreshUpdateDriver()
-    if not self.frame then
-        return
-    end
-
-    local hasTrackedPlates = self.visiblePlateElapsed or next(self.activePlates) or next(self.pendingPlates)
-    local handler = hasTrackedPlates and
-        self.onUpdateHandler or nil
-
-    self.frame:SetScript("OnUpdate", handler)
+    if not self.frame then return end
+    local busy = self.visiblePlateElapsed or next(self.activePlates) or next(self.pendingPlates)
+    self.frame:SetScript("OnUpdate", busy and self.onUpdateHandler or nil)
 end
 
 return Runtime

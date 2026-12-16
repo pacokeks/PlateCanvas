@@ -1,6 +1,7 @@
 local _, namespace = ...
 
--- Text placement, fonts and text colors.
+-- Plate texts: where each one sits, its font and size, its color, and bold drawn as
+-- a shadow for fonts without a bold cut.
 
 local Runtime = namespace.Runtime
 local Shared = namespace.RuntimeShared
@@ -8,22 +9,19 @@ local Config = namespace.Config
 local DisplayText = namespace.DisplayText
 local FactionBadge = namespace.FactionBadge
 local FontSettings = namespace.FontSettings
-local FriendlyNameStyle = namespace.FriendlyNameStyle
+local FriendlyNames = namespace.FriendlyNames
 local PlateTypes = namespace.PlateTypes
-local FrameLayout = namespace.FrameLayout
-local HealthFormat = namespace.HealthFormat
+local PlateGeometry = namespace.PlateGeometry
 local TextSettings = namespace.TextSettings
 local friendlyNpcOption = namespace.GetFriendlyNpcOption
 local shouldUseSyntheticBold = Shared.shouldUseSyntheticBold
 
 local NPC_NAME_OUTLINES = {[0] = "", "OUTLINE", "THICKOUTLINE"}
 
-local function anchorText(text, parent, anchor, x, y)
+-- Places a text at a preset spot plus the user's offset.
+local function place(text, parent, point, relativePoint, x, y)
     text:ClearAllPoints()
-    text:SetPoint(
-        anchor.point, parent, anchor.relativePoint,
-        anchor.x + x, anchor.y + y
-    )
+    text:SetPoint(point, parent, relativePoint, x, y)
 end
 
 local function getTextOffset(category, view)
@@ -36,7 +34,12 @@ function Runtime:SetHealthLabels(view, amount, percentage)
     local joined
     if view.showHealthPercent and not view.splitHealth then joined = percentage end
     if view.showHealthAmount then
-        HealthFormat:ApplyText(view.healthText, amount, joined)
+        -- A secret percentage cannot be tested but is always present.
+        if (issecretvalue and issecretvalue(joined)) or joined then
+            view.healthText:SetFormattedText("%s (%s)", amount, joined)
+        else
+            view.healthText:SetText(amount)
+        end
     else
         view.healthText:SetText(nil)
     end
@@ -72,6 +75,27 @@ function Runtime:ApplyHealthTextPositions(view)
     self:SetHealthLabels(view, view.healthAmount, view.healthPercentage)
 end
 
+local CAST_TEXTS = {cast = true, castTime = true, castTarget = true}
+
+-- Spell name on the left, timer on the right, target name left of the timer. The
+-- target ignores the timer's offset so the two can be moved apart freely.
+local function placeCastTexts(view, category, x, y)
+    local bar = view.castForeground
+    if category == "cast" then
+        place(view.castText, bar, "LEFT", "LEFT", Config.castTextLeftPadding + x, y)
+    elseif category == "castTime" then
+        place(view.castTime, bar, "RIGHT", "RIGHT", -Config.castTimeRightPadding + x, y)
+    end
+    local timerX, timerY = getTextOffset("castTime", view)
+    local targetX, targetY = getTextOffset("castTarget", view)
+    if view.castTimeVisible then
+        place(view.castTarget, view.castTime, "RIGHT", "LEFT",
+            targetX - timerX - Config.castTargetTimerGap, targetY - timerY)
+    else
+        place(view.castTarget, bar, "RIGHT", "RIGHT", targetX - Config.castTimeRightPadding, targetY)
+    end
+end
+
 function Runtime:ApplyTextPosition(view, category)
     if category == "buffs" or category == "debuffs" then
         self:ApplyAuraPositions(view)
@@ -84,7 +108,7 @@ function Runtime:ApplyTextPosition(view, category)
         if view.friendlyNpc then x, y = getTextOffset("npcName", view) end
         if view.friendlyPlayer then x, y = getTextOffset("name", view) end
         local name = PlateTypes:GetText(view, "name")
-        local alignment = FrameLayout:GetNameAlignment(name and name.alignment or Config.nameAlignment)
+        local alignment = PlateGeometry:NameAlignment(name and name.alignment or Config.nameAlignment)
         if category ~= "npcTitle" or view.friendlyNpc then
             view.name:SetJustifyH(alignment and alignment[5] or "CENTER")
             if alignment then
@@ -125,8 +149,7 @@ function Runtime:ApplyTextPosition(view, category)
             return
         end
         local offset = view.friendlyNpc and namespace.plateDefaults.friendlynpc.nameAnchor[3] or Config.nameCenterOffset
-        local anchor = FrameLayout:GetNameAnchor(Config.nameGap, math.floor(offset + 0.5))
-        anchorText(view.name, view.healthForeground, anchor, x, y)
+        place(view.name, view.healthForeground, "BOTTOM", "TOP", math.floor(offset + 0.5) + x, Config.nameGap + y)
     elseif category == "level" then
         view.level:ClearAllPoints()
         if view.showHealthBar == false then
@@ -137,44 +160,22 @@ function Runtime:ApplyTextPosition(view, category)
         view.level:SetShown(PlateTypes:IsTextShown(view, "level", TextSettings:IsShown("level")))
     elseif category == "health" or category == "healthPercent" then
         self:ApplyHealthTextPositions(view)
-    elseif category == "cast" or category == "castTime" or
-        category == "castTarget" then
-        if category == "cast" then
-            local anchor = FrameLayout:GetCastTextAnchor(
-                Config.castTextLeftPadding
-            )
-            anchorText(view.castText, view.castForeground, anchor, x, y)
-        elseif category == "castTime" then
-            local anchor = FrameLayout:GetCastTimeAnchor(
-                Config.castTimeRightPadding
-            )
-            anchorText(view.castTime, view.castForeground, anchor, x, y)
-        end
-        local timerX, timerY = getTextOffset("castTime", view)
-        local targetX, targetY = getTextOffset("castTarget", view)
-        -- Keep the target's position independent of the timer's offset.
-        view.castTarget:ClearAllPoints()
-        if view.castTimeVisible then
-            view.castTarget:SetPoint("RIGHT", view.castTime, "LEFT",
-                -Config.castTargetTimerGap + targetX - timerX, targetY - timerY)
-        else
-            view.castTarget:SetPoint("RIGHT", view.castForeground, "RIGHT",
-                targetX - Config.castTimeRightPadding, targetY)
-        end
+    elseif CAST_TEXTS[category] then
+        placeCastTexts(view, category, x, y)
     end
 end
 
+-- Texts that are redrawn by their own update instead of being placed.
+local REDRAWN_TEXTS = {
+    questMarker = function(self, unit, view) self:UpdateProfileDetails(unit, view, view.identity) end,
+    questieIcon = function(self, unit, view) self:UpdateQuestieIcon(unit, view) end,
+    threatPercent = function(self, _, view) self:UpdateThreatText(view) end,
+}
+
 function Runtime:ApplyTextPositions(category)
+    local redraw = REDRAWN_TEXTS[category]
     for unit, view in pairs(self.activePlates) do
-        if category == "questMarker" then
-            self:UpdateProfileDetails(unit, view, view.identity)
-        elseif category == "questieIcon" then
-            self:UpdateQuestieIcon(unit, view)
-        elseif category == "threatPercent" then
-            self:UpdateThreatText(view)
-        else
-            self:ApplyTextPosition(view, category)
-        end
+        if redraw then redraw(self, unit, view) else self:ApplyTextPosition(view, category) end
     end
 end
 
@@ -182,8 +183,8 @@ function Runtime:ApplyNameSize(view)
     local size = view.friendlyNpc and friendlyNpcOption("nameSize") or Config.nameFontSize
     local flags = Config.nameFontFlags
     if view.friendlyPlayer then
-        local presentation = FriendlyNameStyle:GetPresentation()
-        size, flags = presentation.fontSize, presentation.fontFlags
+        local _, playerSize, playerFlags = FriendlyNames:Font()
+        size, flags = playerSize, playerFlags
     end
     if view.nameOnlyNpc and view.friendlyNpc then
         size = friendlyNpcOption(view.neutralNpc and "neutralNameSize" or "nameOnlySize")
@@ -198,7 +199,7 @@ function Runtime:ApplyNameSize(view)
             namespace.plateDefaults.friendlyplayer.nameSize, flags)
     end
     if view.factionBadge then
-        FactionBadge:UpdateLayout(view.factionBadge, view.name, size)
+        FactionBadge:Place(view.factionBadge, view.name, size)
     end
 end
 
@@ -232,7 +233,7 @@ function Runtime:ApplyTextColors(view)
     local colors = Config.textColors or {}
     local name = FontSettings:GetTextColor("name")
     if view.friendlyPlayer then
-        local color = FriendlyNameStyle:GetClassColor(view.unit)
+        local color = FriendlyNames:ClassColor(view.unit)
         if color then name = {color.r, color.g, color.b} end
         view.npcTitle:SetTextColor(name[1], name[2], name[3], 1)
     end
@@ -240,56 +241,53 @@ function Runtime:ApplyTextColors(view)
         name = Config.colors[view.neutralNpc and "neutralNpcName" or "friendlyNpcName"]
         view.npcTitle:SetTextColor(unpack(Config.colors.npcTitle))
     end
-    local health = FontSettings:GetTextColor("health")
-    local percent = FontSettings:GetTextColor("healthPercent")
-    local cast = colors.cast or {1, 1, 1}
-    local target = colors.cast or view.castTargetDefaultColor or cast
-    local function colorFor(category, fallback)
+    -- A plate type's own text color wins over the general text colors.
+    local function pick(category, fallback)
         local text = PlateTypes:GetText(view, category)
         return text and text.color or fallback
     end
-    name = colorFor("name", name)
-    health = colorFor("health", health)
-    percent = colorFor("healthPercent", percent)
-    local title = colorFor("title", view.friendlyNpc and Config.colors.npcTitle or name)
+    local castPreset = colors.cast or {1, 1, 1}
+    name = pick("name", name)
+    local title = pick("title", view.friendlyNpc and Config.colors.npcTitle or name)
     if view.friendlyNpc or view.friendlyPlayer then view.npcTitle:SetTextColor(title[1], title[2], title[3], 1) end
-    local castTime = colorFor("castTime", cast)
-    cast = colorFor("cast", FontSettings:GetTextColor("cast"))
-    target = colorFor("castTarget", target)
-    view.name:SetTextColor(name[1], name[2], name[3], 1)
-    view.healthText:SetTextColor(health[1], health[2], health[3], 1)
-    view.healthPercentText:SetTextColor(percent[1], percent[2], percent[3], 1)
-    view.castText:SetTextColor(cast[1], cast[2], cast[3], 1)
-    view.castTime:SetTextColor(castTime[1], castTime[2], castTime[3], 1)
-    view.castTarget:SetTextColor(target[1], target[2], target[3], 1)
+    local painted = {
+        [view.name] = name,
+        [view.healthText] = pick("health", FontSettings:GetTextColor("health")),
+        [view.healthPercentText] = pick("healthPercent", FontSettings:GetTextColor("healthPercent")),
+        [view.castText] = pick("cast", FontSettings:GetTextColor("cast")),
+        [view.castTime] = pick("castTime", castPreset),
+        [view.castTarget] = pick("castTarget", colors.cast or view.castTargetDefaultColor or castPreset),
+    }
+    for text, color in pairs(painted) do text:SetTextColor(color[1], color[2], color[3], 1) end
+end
+
+-- Synthetic bold: a sideways shadow in the text's own color.
+local function setBold(text, bold)
+    text:SetShadowOffset(bold and (Config.nameBoldOffset or 0.5) or 0, 0)
+    if bold then
+        text:SetShadowColor(text:GetTextColor())
+    else
+        text:SetShadowColor(0, 0, 0, 0)
+    end
 end
 
 function Runtime:ApplyBoldText(view)
-    local function applyText(text, enabled)
-        text:SetShadowOffset(enabled and (Config.nameBoldOffset or 0.5) or 0, 0)
-        if enabled then
-            -- Other fonts use a matching glyph shadow for bold text.
-            text:SetShadowColor(text:GetTextColor())
-        else
-            text:SetShadowColor(0, 0, 0, 0)
-        end
-    end
-    local castBold = shouldUseSyntheticBold("cast")
-    applyText(view.castText, castBold)
-    applyText(view.castTime, castBold)
-    applyText(view.castTarget, castBold)
+    local bold = shouldUseSyntheticBold("cast")
+    for _, text in ipairs({view.castText, view.castTime, view.castTarget}) do setBold(text, bold) end
+end
+
+local function restyleTexts(self, view)
+    self:ApplyNameSize(view)
+    self:SetLevelLabel(view, view.levelText, view.levelTier)
+    self:ApplyHealthTextFonts(view)
+    self:ApplyHealthTextPositions(view)
+    self:ApplyCastFonts(view)
+    self:ApplyTextColors(view)
+    self:ApplyBoldText(view)
 end
 
 function Runtime:ApplyFonts()
-    for _, view in pairs(self.activePlates) do
-        self:ApplyNameSize(view)
-        self:SetLevelLabel(view, view.levelText, view.levelTier)
-        self:ApplyHealthTextFonts(view)
-        self:ApplyHealthTextPositions(view)
-        self:ApplyCastFonts(view)
-        self:ApplyTextColors(view)
-        self:ApplyBoldText(view)
-    end
-    FriendlyNameStyle:ApplyFontObjects(self:GetFriendlyFontObjects())
+    for _, view in pairs(self.activePlates) do restyleTexts(self, view) end
+    FriendlyNames:StyleFontObjects(self:GetFriendlyFontObjects())
     self:RefreshFactionBadges()
 end

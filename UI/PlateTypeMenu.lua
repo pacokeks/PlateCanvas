@@ -223,7 +223,7 @@ function Editor:Create(menu)
     menu:CreateSharedPlateControls(self.sharedGroups.bars, self.sharedGroups.positions)
     menu:CreateText(self.sharedGroups.positions, "Name alignment", 22, -264)
     self.sharedNameAlignment = dropdown(self.sharedGroups.positions, 336, 22, -284,
-        function() return namespace.FrameLayout.nameAlignments end,
+        function() return namespace.PlateGeometry.nameAlignments end,
         function() return Config.nameAlignment or "default" end,
         function(key)
             namespace.Core:SetNameAlignment(key ~= "default" and key or nil)
@@ -333,7 +333,7 @@ function Editor:Create(menu)
         function() self:PickColor("color", self.text) end)
     self.nameAlignmentLabel = menu:CreateText(self.groups.text, "Name alignment", 22, -545)
     self.nameAlignment = dropdown(self.groups.text, 336, 22, -565,
-        function() return namespace.FrameLayout.nameAlignments end,
+        function() return namespace.PlateGeometry.nameAlignments end,
         function()
             local style = PlateTypes.styles[self.type]
             return style and style.text.name.alignment or "default"

@@ -5,12 +5,10 @@ local _, namespace = ...
 local Runtime = namespace.Runtime
 local Shared = namespace.RuntimeShared
 local Config = namespace.Config
-local Appearance = namespace.Appearance
-local CombatState = namespace.CombatState
-local Compatibility = namespace.Compatibility
+local UnitStyle = namespace.UnitStyle
+local Client = namespace.Client
 local DisplayText = namespace.DisplayText
 local PlateTypes = namespace.PlateTypes
-local HealthFormat = namespace.HealthFormat
 local Rules = namespace.Rules
 local TextSettings = namespace.TextSettings
 local setStatusBarColor = Shared.setStatusBarColor
@@ -304,20 +302,21 @@ function Runtime:GetHealthColor(unit, identity)
         if profileColor then return profileColor end
     end
     local reaction = DisplayText:SafeValue(UnitReaction and UnitReaction(unit, "player"), nil)
-    local isIdleNeutral = CombatState:IsIdleNeutral(reaction, 4, threatStatus)
-    local colorKey = Appearance:GetHealthColorKey(
-        identity.appearanceClassification,
-        identity.isCaster,
-        threatState,
-        isIdleNeutral,
-        isTapDenied,
-        self:IsQuestUnitOutOfCombat(unit),
-        identity.unitCategory
-    )
+    local colorKey = UnitStyle:HealthColorKey({
+        tapDenied = isTapDenied,
+        category = identity.unitCategory,
+        questOutOfCombat = self:IsQuestUnitOutOfCombat(unit),
+        -- A neutral unit that has no threat table yet.
+        idleNeutral = reaction == 4 and threatStatus == nil,
+        threat = threatState,
+        classification = identity.appearanceClassification,
+        caster = identity.isCaster,
+    })
 
     return Config.colors[colorKey]
 end
 
+-- Names change with the classification marker style and furniture setting.
 function Runtime:RefreshClassificationMarkers()
     for unit, view in pairs(self.activePlates) do
         view.identity = self:BuildPlateIdentity(unit)
@@ -326,80 +325,56 @@ function Runtime:RefreshClassificationMarkers()
     end
 end
 
-function Runtime:UpdateHealth(unit, shouldUpdateAppearance, shouldUpdateAbsorb)
-    local view = self.activePlates[unit]
-
-    if not view then
-        return
+-- The marker fades out near full health; the client's curve also reads secret health.
+local function markerAlpha(view, unit, health, maximum)
+    if UnitHealthPercent and view.healthMarkerAlphaCurve then
+        return UnitHealthPercent(unit, true, view.healthMarkerAlphaCurve)
     end
+    local share = (maximum and maximum > 0) and health / maximum or 0
+    return share >= 0.99 and 0 or 1
+end
 
-    local identity = self:GetPlateIdentity(view, function()
-        return self:BuildPlateIdentity(unit)
-    end)
+-- "12.5%", also for secret health where the client computes it; nil if it cannot.
+local function percentText(unit, health, maximum)
+    local secret = issecretvalue and (issecretvalue(health) or issecretvalue(maximum))
+    if not secret then return string.format("%.1f%%", maximum > 0 and health / maximum * 100 or 0) end
+    if UnitHealthPercent and CurveConstants then
+        return string.format("%.1f%%", UnitHealthPercent(unit, true, CurveConstants.ScaleTo100))
+    end
+end
+
+-- recolor: also redo color, threat text and profile details (default on);
+-- absorb: also redo the absorb bar (default on).
+function Runtime:UpdateHealth(unit, recolor, absorb)
+    local view = self.activePlates[unit]
+    if not view then return end
+    local identity = self:GetPlateIdentity(view, function() return self:BuildPlateIdentity(unit) end)
     if not view.identityNameApplied then
         view.name:SetText(identity.name)
         view.identityNameApplied = true
     end
-
-    if shouldUpdateAppearance ~= false then
-        if view.showHealthBar ~= false then
-            setStatusBarColor(view.health, self:GetHealthColor(unit, identity))
-        end
+    local barShown = view.showHealthBar ~= false
+    if recolor ~= false then
+        if barShown then setStatusBarColor(view.health, self:GetHealthColor(unit, identity)) end
         self:UpdateThreatText(view)
         self:UpdateProfileDetails(unit, view, identity)
     end
-    if view.showHealthBar == false then return end
-    local health = UnitHealth(unit)
-    local maximum = UnitHealthMax(unit)
+    if not barShown then return end
 
-    self:UpdateHealthValues(
-        unit,
-        view,
-        health,
-        maximum
-    )
-
-    if shouldUpdateAbsorb ~= false then
-        self:UpdateAbsorbValues(unit, view)
-    end
-    local markerAlpha = Compatibility:GetHealthMarkerAlpha(
-        unit,
-        health,
-        maximum,
-        UnitHealthPercent,
-        view.healthMarkerAlphaCurve
-    )
-
-    view.healthMarker:SetAlpha(markerAlpha)
-
-    local percentage
-    if issecretvalue and UnitHealthPercent and CurveConstants and
-        (issecretvalue(health) or issecretvalue(maximum)) then
-        percentage = HealthFormat:FormatRestrictedPercentage(
-            HealthFormat:GetRestrictedPercentage(unit, UnitHealthPercent, CurveConstants.ScaleTo100)
-        )
-    else
-        percentage = HealthFormat:FormatPercentage(health, maximum)
-    end
-    self:SetHealthLabels(view, HealthFormat:FormatHealth(health, AbbreviateNumbers), percentage)
-end
-
-function Runtime:UpdateAbsorbValues(unit, view)
-    local calculator = view.absorbCalculator
-
-    if view.nameOnlyNpc or view.friendlyPlayer or not calculator or not UnitGetDetailedHealPrediction then
-        return
-    end
-
-    UnitGetDetailedHealPrediction(unit, nil, calculator)
-    view.absorbBar:SetMinMaxValues(0, calculator:GetMaximumHealth())
-    view.absorbBar:SetValue(
-        calculator:GetDamageAbsorbs(),
-        view.absorbInterpolation
-    )
-end
-
-function Runtime:UpdateHealthValues(unit, view, health, maximum)
+    local health, maximum = UnitHealth(unit), UnitHealthMax(unit)
     view.health:SetMinMaxValues(0, maximum)
     view.health:SetValue(health)
+    if absorb ~= false then self:UpdateAbsorbValues(unit, view) end
+    view.healthMarker:SetAlpha(markerAlpha(view, unit, health, maximum))
+    self:SetHealthLabels(view, AbbreviateNumbers(health), percentText(unit, health, maximum))
+end
+
+-- Name-only and friendly player plates have no absorb bar to fill.
+function Runtime:UpdateAbsorbValues(unit, view)
+    local calculator = view.absorbCalculator
+    if view.nameOnlyNpc or view.friendlyPlayer or not calculator or not UnitGetDetailedHealPrediction then return end
+    UnitGetDetailedHealPrediction(unit, nil, calculator)
+    local bar = view.absorbBar
+    bar:SetMinMaxValues(0, calculator:GetMaximumHealth())
+    bar:SetValue(calculator:GetDamageAbsorbs(), view.absorbInterpolation)
 end

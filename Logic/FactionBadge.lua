@@ -1,50 +1,51 @@
 local _, namespace = ...
 
+-- Horde or Alliance crest drawn just left of a player's name.
+
 local Config = namespace.Config
 local FactionBadge = {}
-local TEXTURES = {
-    Horde = "Interface\\FriendsFrame\\PlusManz-Horde",
+namespace.FactionBadge = FactionBadge
+
+local CRESTS = {
     Alliance = "Interface\\FriendsFrame\\PlusManz-Alliance",
+    Horde = "Interface\\FriendsFrame\\PlusManz-Horde",
 }
 
-function FactionBadge:UpdateLayout(icon, name, size)
-    local displayText = namespace.DisplayText
-    local offset = -size * 0.2
-    if name.GetJustifyH and name:GetJustifyH() ~= "LEFT" then
-        -- Native friendly names can be centered in a wider font region.
-        local width = displayText:SafeValue(name:GetWidth(), nil)
-        local textWidth = displayText:SafeValue(name:GetStringWidth(), nil)
-        if type(width) ~= "number" or type(textWidth) ~= "number" then
+local function readable(value, fallback)
+    return namespace.DisplayText:SafeValue(value, fallback)
+end
+
+-- Anchors the crest to the start of the visible name text. Returns false (crest hidden)
+-- when the name's width is secret and the text start cannot be found.
+function FactionBadge:Place(icon, name, size)
+    local x = -0.2 * size
+    local justify = name.GetJustifyH and name:GetJustifyH()
+    if name.GetJustifyH and justify ~= "LEFT" then
+        -- Centered or right-aligned text starts inside its wider font region.
+        local regionWidth = readable(name:GetWidth(), nil)
+        local textWidth = readable(name:GetStringWidth(), nil)
+        if type(regionWidth) ~= "number" or type(textWidth) ~= "number" then
             icon:Hide()
             return false
         end
-        local remaining = math.max(0, width - textWidth)
-        offset = offset + remaining *
-            (name:GetJustifyH() == "RIGHT" and 1 or 0.5)
+        local share = justify == "RIGHT" and 1 or 0.5
+        x = x + math.max(0, regionWidth - textWidth) * share
     end
-
     icon:SetSize(size, size)
     icon:ClearAllPoints()
-    icon:SetPoint("RIGHT", name, "LEFT", offset, 0)
+    icon:SetPoint("RIGHT", name, "LEFT", x, 0)
     return true
 end
 
-function FactionBadge:Apply(icon, name, size, isPlayer, faction)
-    local displayText = namespace.DisplayText
-    isPlayer = displayText:SafeValue(isPlayer, false)
-    faction = displayText:SafeValue(faction, nil)
-    local texture = type(faction) == "string" and TEXTURES[faction]
-
-    if not Config.showFactionBadge or not isPlayer or not texture then
+function FactionBadge:Show(icon, name, size, isPlayer, faction)
+    local player = readable(isPlayer, false)
+    local crest = CRESTS[readable(faction, nil)]
+    if not (Config.showFactionBadge and player and crest) then
         icon:Hide()
-        return
+    elseif self:Place(icon, name, size) then
+        icon:SetTexture(crest)
+        icon:Show()
     end
-
-    if not self:UpdateLayout(icon, name, size) then return end
-    icon:SetTexture(texture)
-    icon:Show()
 end
-
-namespace.FactionBadge = FactionBadge
 
 return FactionBadge

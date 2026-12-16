@@ -1,15 +1,22 @@
 local _, namespace = ...
 
+-- The color page: one row per color with its swatch, split into unit colors and cast
+-- bar colors. Clicking a row opens Blizzard's color picker for that color.
+
 local ColorMenu = {}
 local Config = namespace.Config
+
+local function menu()
+    return namespace.Menu
+end
 
 function ColorMenu:Refresh()
     if namespace.Preview then namespace.Preview:Refresh() end
     if not self.frame then return end
-    local showCast = self.showCast == true
-    self.unitPage:SetShown(not showCast)
-    self.castPage:SetShown(showCast)
-    self.switchColors:SetText(showCast and "Unit Colors" or "Cast Bar Colors")
+    local castPage = self.showCast == true
+    self.unitPage:SetShown(not castPage)
+    self.castPage:SetShown(castPage)
+    self.switchColors:SetText(castPage and "Unit Colors" or "Cast Bar Colors")
     for key, row in pairs(self.colorRows) do
         local color = Config.colors[key]
         row.color:SetColorTexture(color[1], color[2], color[3], color[4])
@@ -17,122 +24,124 @@ function ColorMenu:Refresh()
     self.threatSteps:Refresh(Config.threatColorSteps)
 end
 
+-- A full-width row: label on the left, framed swatch on the right, faint gold on hover.
 function ColorMenu:CreateColorRow(parent, option, y)
     local row = CreateFrame("Button", nil, parent)
     row:SetSize(336, 22)
     row:SetPoint("TOPLEFT", parent, "TOPLEFT", 22, y)
-    row.label = namespace.Menu:CreateText(row, option.label, 6, -4)
+    row.label = menu():CreateText(row, option.label, 6, -4)
     row.label:SetWidth(298)
     row.label:SetJustifyH("LEFT")
+    local hover = row:CreateTexture(nil, "HIGHLIGHT")
+    hover:SetAllPoints(row)
+    hover:SetColorTexture(unpack(namespace.MenuShared.COLORS.hover))
+    row:SetHighlightTexture(hover)
 
-    local highlight = row:CreateTexture(nil, "HIGHLIGHT")
-    highlight:SetAllPoints(row)
-    highlight:SetColorTexture(1, 0.82, 0.36, 0.08)
-    row:SetHighlightTexture(highlight)
-
-    local swatch = CreateFrame("Frame", nil, row, "BackdropTemplate")
-    swatch:EnableMouse(false)
-    swatch:SetSize(20, 20)
-    swatch:SetPoint("TOPRIGHT", row, "TOPRIGHT", -2, -1)
-    swatch:SetBackdrop({
-        edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1,
-    })
-    swatch:SetBackdropBorderColor(0.8, 0.7, 0.4, 1)
-    local color = swatch:CreateTexture(nil, "ARTWORK")
-    color:SetPoint("TOPLEFT", swatch, "TOPLEFT", 2, -2)
-    color:SetPoint("BOTTOMRIGHT", swatch, "BOTTOMRIGHT", -2, 2)
-    row.color = color
+    local frame = CreateFrame("Frame", nil, row, "BackdropTemplate")
+    frame:EnableMouse(false)
+    frame:SetSize(20, 20)
+    frame:SetPoint("TOPRIGHT", row, "TOPRIGHT", -2, -1)
+    frame:SetBackdrop({edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1})
+    frame:SetBackdropBorderColor(unpack(namespace.MenuShared.COLORS.swatchBorder))
+    local swatch = frame:CreateTexture(nil, "ARTWORK")
+    swatch:SetPoint("TOPLEFT", frame, "TOPLEFT", 2, -2)
+    swatch:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -2, 2)
+    row.color = swatch
     row:SetScript("OnClick", function() self:OpenPicker(option.key) end)
     self.colorRows[option.key] = row
 end
 
 function ColorMenu:ClosePicker()
-    local picker = ColorPickerFrame
-    if picker and picker:IsShown() and self.cancelPicker and
-        picker.cancelFunc == self.cancelPicker then
-        self.cancelPicker()
-        picker:Hide()
+    menu():CloseColorPicker(self)
+end
+
+-- Text colors show on a preview plate of the fitting kind.
+local PREVIEW_KIND = {friendlyNpcName = "friendly", neutralNpcName = "neutralNpc", npcTitle = "friendly"}
+
+-- Colors with opacity are cast colors; the preview shows a cast in that color.
+local function previewColor(key, hasOpacity)
+    local preview = namespace.Preview
+    if not preview then return end
+    if hasOpacity then
+        preview.castColorKey = key ~= "castBackground" and key or nil
+        preview:Refresh()
+    else
+        preview:SetColorCategory(PREVIEW_KIND[key] or key)
     end
-    self.cancelPicker = nil
 end
 
 function ColorMenu:OpenPicker(key)
     self:ClosePicker()
     namespace.FontMenu:ClosePicker()
     local hasOpacity = namespace.ColorSettings:HasOpacity(key)
-    if namespace.Preview then
-        if hasOpacity then
-            namespace.Preview.castColorKey = key ~= "castBackground" and key or nil
-            namespace.Preview:Refresh()
-        else
-            local category = ({friendlyNpcName = "friendly", neutralNpcName = "neutralNpc", npcTitle = "friendly"})[key]
-            namespace.Preview:SetColorCategory(category or key)
-        end
-    end
-    if not ColorPickerFrame then
-        local loadAddon = C_AddOns and C_AddOns.LoadAddOn or LoadAddOn
-        if loadAddon then
-            loadAddon("Blizzard_ColorPicker")
-        end
-    end
-    local picker = ColorPickerFrame
-    if not picker then
-        print("PlateCanvas: the Blizzard color picker is unavailable.")
-        return
-    end
+    previewColor(key, hasOpacity)
 
-    local original = Config.colors[key]
-    local red, green, blue, alpha = unpack(original)
+    local picker = menu():GetColorPicker()
+    if not picker then return print("PlateCanvas: the Blizzard color picker is unavailable.") end
+    local red, green, blue, alpha = unpack(Config.colors[key])
     local modern = picker.SetupColorPickerAndShow ~= nil
-    local inverted = not modern or (WOW_PROJECT_ID ~= WOW_PROJECT_MAINLINE and
-        namespace.Compatibility:GetCurrentFlavor() ~= "forever")
-    local function apply()
-        local r, g, b = picker:GetColorRGB()
-        local opacity
-        if hasOpacity then
-            opacity = modern and picker:GetColorAlpha() or OpacitySliderFrame:GetValue()
-            if inverted then opacity = 1 - opacity end
-        end
-        namespace.Core:SetColor(key, r, g, b, opacity)
-    end
-    local function cancel()
-        namespace.Core:SetColor(key, red, green, blue, alpha)
-        self.cancelPicker = nil
-    end
-    self.cancelPicker = cancel
-    picker:Hide()
+    -- The old picker, and the new one outside retail and Forever, count opacity inverted.
+    local inverted = not modern or (WOW_PROJECT_ID ~= WOW_PROJECT_MAINLINE and namespace.Client:Flavor() ~= "forever")
+    menu():OpenColorPicker(self, {
+        r = red, g = green, b = blue,
+        hasOpacity = hasOpacity,
+        opacity = inverted and 1 - alpha or alpha,
+        legacyOpacity = hasOpacity and 1 - alpha or nil,
+        apply = function()
+            local r, g, b = picker:GetColorRGB()
+            local opacity
+            if hasOpacity then
+                opacity = modern and picker:GetColorAlpha() or OpacitySliderFrame:GetValue()
+                if inverted then opacity = 1 - opacity end
+            end
+            namespace.Core:SetColor(key, r, g, b, opacity)
+        end,
+        cancel = function() namespace.Core:SetColor(key, red, green, blue, alpha) end,
+    })
+end
 
-    if modern then
-        picker:SetupColorPickerAndShow({
-            r = red, g = green, b = blue,
-            hasOpacity = hasOpacity,
-            opacity = inverted and 1 - alpha or alpha,
-            opacityFunc = hasOpacity and apply or nil,
-            swatchFunc = apply,
-            cancelFunc = cancel,
-        })
-    else
-        -- Older clients expose the callbacks directly on the picker frame.
-        picker.func = nil
-        picker.opacityFunc = nil
-        picker.hasOpacity = hasOpacity
-        picker.opacity = hasOpacity and 1 - alpha or nil
-        picker.previousValues = {red, green, blue, picker.opacity}
-        picker.cancelFunc = cancel
-        picker:SetColorRGB(red, green, blue)
-        picker.func = apply
-        picker.opacityFunc = hasOpacity and apply or nil
-        picker:Show()
+-- Section rows start here and step down 24 per color.
+local FIRST_ROW = {enemy = -78, npc = -320, threat = -418, cast = -78}
+
+local function buildPages(self, frame)
+    local Menu = menu()
+    self.colorRows = {}
+    self.unitPage = CreateFrame("Frame", nil, frame)
+    self.unitPage:SetAllPoints(frame)
+    self.castPage = CreateFrame("Frame", nil, frame)
+    self.castPage:SetAllPoints(frame)
+    Menu:CreateSection(self.unitPage, "UNIT COLORS", -54)
+    Menu:CreateSection(self.unitPage, "NPC TEXT", -296)
+    Menu:CreateSection(self.unitPage, "THREAT", -394)
+    self.threatSteps = Menu:CreateCheckbox(self.unitPage, "Color steps by threat %", 194, -390, function(box)
+        namespace.Core:SetThreatColorSteps(not not box:GetChecked())
+    end)
+    Menu:CreateSection(self.castPage, "CAST BAR COLORS & OPACITY", -54)
+    local nextY = {}
+    for group, y in pairs(FIRST_ROW) do nextY[group] = y end
+    for _, option in ipairs(namespace.ColorSettings:GetOptions()) do
+        local group = option.group
+        self:CreateColorRow(group == "cast" and self.castPage or self.unitPage, option, nextY[group])
+        nextY[group] = nextY[group] - 24
     end
 end
 
+local function flipPage(self)
+    self:ClosePicker()
+    self.showCast = not self.showCast
+    local preview = namespace.Preview
+    if preview then
+        if self.showCast then preview:SetColorCategory("safe") else preview.castColorKey = nil end
+    end
+    self:Refresh()
+end
+
+-- host: a frame of the plate type window to build into; without it, a panel of its own.
 function ColorMenu:CreateWindow(host)
-    local menu = namespace.Menu
-    local frame = host or menu:CreatePanel(
-        "PlateCanvasColors", "CONFIGURE COLORS",
-        function() self:Refresh() end,
-        function() self:ClosePicker() end
-    )
+    local Menu = menu()
+    local blizzardMode = Config.nameplateMode == "blizzard"
+    local frame = host or Menu:CreatePanel("PlateCanvasColors", "CONFIGURE COLORS",
+        function() self:Refresh() end, function() self:ClosePicker() end)
     self.frame = frame
     if host then
         host:SetScript("OnShow", function() self:Refresh() end)
@@ -140,53 +149,21 @@ function ColorMenu:CreateWindow(host)
     else
         frame:SetHeight(570)
     end
-    self.colorRows = {}
-    self.unitPage = CreateFrame("Frame", nil, frame)
-    self.unitPage:SetAllPoints(frame)
-    self.castPage = CreateFrame("Frame", nil, frame)
-    self.castPage:SetAllPoints(frame)
-
-    menu:CreateSection(self.unitPage, "UNIT COLORS", -54)
-    menu:CreateSection(self.unitPage, "NPC TEXT", -296)
-    menu:CreateSection(self.unitPage, "THREAT", -394)
-    self.threatSteps = menu:CreateCheckbox(self.unitPage, "Color steps by threat %", 194, -390, function(control)
-        namespace.Core:SetThreatColorSteps(not not control:GetChecked())
-    end)
-    menu:CreateSection(self.castPage, "CAST BAR COLORS & OPACITY", -54)
-
-    local nextRow = {enemy = -78, npc = -320, threat = -418, cast = -78}
-    for _, option in ipairs(namespace.ColorSettings:GetOptions()) do
-        local group = option.group
-        self:CreateColorRow(group == "cast" and self.castPage or self.unitPage, option, nextRow[group])
-        nextRow[group] = nextRow[group] - 24
-    end
-
-    self.switchColors = menu:CreateButton(frame, "Cast Bar Colors", 22, -522, 164, function()
+    buildPages(self, frame)
+    self.switchColors = Menu:CreateButton(frame, "Cast Bar Colors", 22, -522, 164, function() flipPage(self) end)
+    self.switchColors:SetShown(not blizzardMode)
+    self.reset = Menu:CreateButton(frame, "Reset Colors", blizzardMode and 108 or 194, -522, 164, function()
         self:ClosePicker()
-        self.showCast = not self.showCast
-        if namespace.Preview then
-            if self.showCast then
-                namespace.Preview:SetColorCategory("safe")
-            else
-                namespace.Preview.castColorKey = nil
-            end
-        end
-        self:Refresh()
+        namespace.Core:ResetColors()
     end)
-    self.switchColors:SetShown(Config.nameplateMode ~= "blizzard")
-    self.reset = menu:CreateButton(frame, "Reset Colors",
-        Config.nameplateMode == "blizzard" and 108 or 194, -522, 164, function()
-            self:ClosePicker()
-            namespace.Core:ResetColors()
-        end)
     self:Refresh()
 end
 
 function ColorMenu:Toggle()
-    local menu = namespace.Menu
-    if not menu.frame or not menu.frame:IsShown() then menu:Toggle() end
+    local Menu = menu()
+    if not Menu.frame or not Menu.frame:IsShown() then Menu:Toggle() end
     if not self.frame then self:CreateWindow() end
-    menu:TogglePanel(self.frame)
+    Menu:TogglePanel(self.frame)
 end
 
 namespace.ColorMenu = ColorMenu

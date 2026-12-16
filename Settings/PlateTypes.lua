@@ -96,7 +96,7 @@ function PlateTypes:Set(key, field, value, text)
         if text and field == "font" then
             if not self:FontPath(value) then return false end
         elseif text == "name" and field == "alignment" then
-            if not namespace.FrameLayout:GetNameAlignment(value) then return false end
+            if not namespace.PlateGeometry:NameAlignment(value) then return false end
         elseif text and field == "visible" then
             if type(value) ~= "boolean" then return false end
         elseif not text and (field:match("^show") or field == "enabled") then

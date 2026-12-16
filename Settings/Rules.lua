@@ -186,16 +186,6 @@ function Rules:MatchesFixate(side, auraID, auraName, npcID, npcName)
         (names and (names[true] or names[npcID] or names[npcName])) or false
 end
 
-function Rules:RegisterSeason(season)
-    for spellID, rule in pairs(season.auras or {}) do
-        self.auras[spellID] = rule
-    end
-end
-
-function Rules:GetAura(spellID)
-    return self.auras[spellID]
-end
-
 Rules:Initialize()
 namespace.Rules = Rules
 return Rules
