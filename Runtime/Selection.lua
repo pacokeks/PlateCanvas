@@ -30,11 +30,16 @@ end
 function Runtime:UpdatePlatePriority(unit, view)
     local priority = view.isTarget and 2 or self.castingPlates[unit] and 1 or 0
     -- Keep the position anchored to the plate, outside its distance-sorted render tree.
-    if view.unit and (Config.npcAbovePlayers or view:GetParent() == UIParent) then
-        local parent = Config.npcAbovePlayers and UIParent or view.basePlate
+    view.easyTotem = Config.easyTotemTarget and view.unitCategory == "totem"
+        and safe(UnitCanAttack("player", unit), false)
+    local detached = view.easyTotem or Config.npcAbovePlayers
+    if view.unit and (detached or view:GetParent() == UIParent) then
+        local parent = detached and UIParent or view.basePlate
         if view:GetParent() ~= parent then view:SetParent(parent) end
         local strata
-        if Config.npcAbovePlayers then
+        if view.easyTotem then
+            strata = "HIGH"
+        elseif Config.npcAbovePlayers then
             local player = view.friendlyPlayer or view.identity.isPlayer
             strata = player and "LOW" or "MEDIUM"
         else
@@ -62,7 +67,7 @@ end
 -- Emphasis: target and casting plates bigger, the rest fainter.
 function Runtime:UpdatePlateEmphasis(unit, view, isTarget)
     local mode = Config.emphasisMode
-    local applies = mode == "all"
+    local applies = view.easyTotem or mode == "all"
     if not applies and mode ~= "off" then
         applies = UnitStyle:AppliesEmphasis(mode, safe(UnitCanAttack("player", unit), false),
             safe(UnitIsPlayer(unit), nil), view.unitCategory, safe(UnitReaction(unit, "player"), nil))
@@ -77,7 +82,7 @@ function Runtime:UpdatePlateEmphasis(unit, view, isTarget)
     if isTarget == nil then isTarget = safe(UnitIsUnit(unit, "target"), false) end
     -- SetScale cannot take secret values from addon code.
     local protected = safe(view.castNotInterruptible, not view.markerInterruptible)
-    local scale, alpha = UnitStyle:Emphasis(isTarget, self.castingPlates[unit] ~= nil, protected, Config.scale)
+    local scale, alpha = UnitStyle:Emphasis(isTarget, self.castingPlates[unit] ~= nil, protected, Config.scale, view.easyTotem)
     view:SetScale(scale)
     view:SetAlpha(alpha)
     view.emphasisApplied = true

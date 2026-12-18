@@ -8,7 +8,7 @@ local EXPRESSWAY = MEDIA .. "fonts\\Expressway.ttf"
 
 local Config = {
     -- Plate frame
-    nameplateMode = "custom", hideBlizzardFrame = true, npcAbovePlayers = false,
+    nameplateMode = "custom", hideBlizzardFrame = true, npcAbovePlayers = false, easyTotemTarget = false,
     scale = 1.1, plateOffsetY = 0, contentPadding = 3, borderThickness = 1.2,
     texture = "Interface\\Buttons\\WHITE8X8",
 

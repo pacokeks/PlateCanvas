@@ -19,6 +19,7 @@ local Profiles = {
         highlightImportantCasts = true,
         emphasisMode = "off",
         npcAbovePlayers = false,
+        easyTotemTarget = false,
         showFactionBadge = false,
         healthCornerRadius = 0,
         nameWidth = 0,

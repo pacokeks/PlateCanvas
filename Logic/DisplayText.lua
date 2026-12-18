@@ -73,14 +73,20 @@ function DisplayText:FormatPlayerName(name, surname, flavor)
     return first .. (separators and separators.CHARACTERNAME_SURNAME_SEPARATOR or " ") .. last
 end
 
-function DisplayText:FormatNpcName(name, classification, flavor, isHidden)
-    if (isHidden or hidden)(name) then return name end
-    name = name or ""
+local function npcMark(classification, flavor)
     local mark = CLASSIFICATION_MARKS[classification]
-    if not (mark and CLASSIC_FLAVORS[flavor]) then return name end
-    if flavor ~= "forever" then return "(" .. mark.letters .. ") " .. name end
-    if namespace.Config.classificationMarkerStyle == "letters" then return mark.letters .. " " .. name end
-    return mark.icon .. name
+    if not (mark and CLASSIC_FLAVORS[flavor]) then return nil end
+    if flavor ~= "forever" then return "(" .. mark.letters .. ") " end
+    if namespace.Config.classificationMarkerStyle == "letters" then return mark.letters .. " " end
+    return mark.icon
+end
+
+-- The name with its marker. A hidden name cannot be joined in Lua, so it comes back
+-- unchanged with the marker as a second value for the font string to put in front.
+function DisplayText:FormatNpcName(name, classification, flavor, isHidden)
+    local mark = npcMark(classification, flavor)
+    if (isHidden or hidden)(name) then return name, mark end
+    return (mark or "") .. (name or "")
 end
 
 function DisplayText:FormatLevel(level)

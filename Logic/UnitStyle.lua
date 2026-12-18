@@ -132,7 +132,8 @@ function UnitStyle:AppliesEmphasis(mode, canAttack, isPlayer, category, reaction
     return type(reaction) == "number" and (reaction < 4 or (reaction == 4 and mode == "neutral"))
 end
 
-function UnitStyle:Emphasis(isTarget, isCasting, notInterruptible, scale)
+function UnitStyle:Emphasis(isTarget, isCasting, notInterruptible, scale, easyTotem)
+    if easyTotem then return scale * 1.3, 1 end
     if isTarget or (isCasting and notInterruptible == false) then
         return scale * 1.1, 1
     end

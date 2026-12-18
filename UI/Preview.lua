@@ -184,7 +184,8 @@ local function applyShape(self, view)
     view:SetWidth(width)
     Runtime:ApplyPlatePosition(view, self.frame, true)
     local special = sample == "minion" or sample == "totem" or sample == "critter"
-    view.emphasisApplied = namespace.UnitStyle:AppliesEmphasis(Config.emphasisMode,
+    view.easyTotem = Config.easyTotemTarget and sample == "totem"
+    view.emphasisApplied = view.easyTotem or namespace.UnitStyle:AppliesEmphasis(Config.emphasisMode,
         not view.friendlyPlayer and not view.friendlyNpc, view.plateType == "enemyPlayer",
         special, sample == "neutral" and 4 or 3)
     view.isTarget = not self.showFocus
@@ -337,7 +338,7 @@ function Preview:Refresh()
     if view.emphasisApplied then
         local casting = view.cast:IsShown() and not interrupted
         local scale, alpha = namespace.UnitStyle:Emphasis(view.isTarget, casting,
-            self.castColorKey == "protectedCast", Config.scale)
+            self.castColorKey == "protectedCast", Config.scale, view.easyTotem)
         view:SetScale(scale)
         view:SetAlpha(alpha)
     else
