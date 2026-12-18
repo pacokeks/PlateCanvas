@@ -82,7 +82,8 @@ local function hookPlateDriver(self)
     if not self.plateAddedHooked and driver.OnNamePlateAdded then
         self.plateAddedHooked = true
         hooksecurefunc(driver, "OnNamePlateAdded", function(_, unit)
-            if not self.frame then return end
+            -- Blizzard's settings preview passes "preview", which nameplate APIs reject.
+            if not self.frame or type(unit) ~= "string" or not unit:match("^nameplate%d+$") then return end
             self:RemovePlate(unit)
             self:TrackPlate(unit)
         end)
@@ -163,7 +164,7 @@ local function onNameUpdate(self, unit)
         or view.identity and view.identity.isPlayer)
     if named and Shared.hasNpcName(unit) then
         view.identity = self:BuildPlateIdentity(unit)
-        view.name:SetText(view.identity.name)
+        self:ApplyPlateName(view)
         if view.friendlyPlayer then
             local guild = FriendlyNames:Guild(unit)
             if guild then self:SetNpcTitle(view, guild) end
@@ -225,7 +226,8 @@ local ON_EVENT = {
     UNIT_FACTION = function(self, unit)
         if isPlateUnit(unit) then self:TrackPlate(unit) end
         local view = self.activePlates[unit]
-        if view and Config.emphasisMode ~= "off" and Config.emphasisMode ~= "all" then
+        if view and ((Config.easyTotemTarget and view.unitCategory == "totem")
+            or (Config.emphasisMode ~= "off" and Config.emphasisMode ~= "all")) then
             self:UpdateSelectionIndicator(unit, view)
         end
         recolor(self, unit)

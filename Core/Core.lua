@@ -24,7 +24,7 @@ end
 
 -- Saved on/off settings and the value used when nothing valid is saved.
 local SWITCHES = {
-    npcAbovePlayers = false, platerDoubleArrows = false,
+    npcAbovePlayers = false, easyTotemTarget = false, platerDoubleArrows = false,
     whiteTargetOutline = false, targetHighlightEnabled = true, darkFocusEnabled = true, focusBorderEnabled = true,
     showQuestieIcon = false, threatColorSteps = true, showFactionBadge = false,
     firstNameOnly = false, hideFurnitureNames = true,
@@ -45,7 +45,7 @@ end
 
 -- What has to be redrawn after a switch flips.
 local SWITCH_REDRAW = {
-    npcAbovePlayers = redrawMarks, platerDoubleArrows = redrawMarks,
+    npcAbovePlayers = redrawMarks, easyTotemTarget = redrawMarks, platerDoubleArrows = redrawMarks,
     whiteTargetOutline = redrawMarks, targetHighlightEnabled = redrawMarks, darkFocusEnabled = redrawMarks, focusBorderEnabled = redrawMarks,
     showCastTargetName = redraw("UpdateCastTargets"),
     firstNameOnly = redraw("RefreshClassificationMarkers"),

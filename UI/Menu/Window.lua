@@ -46,11 +46,11 @@ local function customPage(self)
         {"call", function(menu) menu.controls.target = menu:CreateTargetStyleDropdown() end},
         {"slider", "targetArrowSpacing", namespace.TargetMarks.spacing, -196,
             function(value) self.core:SetTargetArrowSpacing(value) end},
-        {"text", "Easier Target", 22, -426},
+        {"text", "Easier Target", 22, -429},
         {"call", function(menu)
             menu.controls.emphasis = menu:CreateChoiceDropdown(menu.frame, "PlateCanvasEmphasis",
                 namespace.UnitStyle.emphasisModes, function(key) return Config.emphasisMode == key end,
-                function(key) menu.core:SetEmphasisMode(key) end, {-22, -418, -6, -422, 210})
+                function(key) menu.core:SetEmphasisMode(key) end, {-22, -421, -6, -425, 210})
         end},
         {"switch", "targetHighlight", "Zielaufhellung", 194, -241, "targetHighlightEnabled"},
         {"switch", "platerDoubleArrows", "Plater-Doppelpfeile", 22, -297, "platerDoubleArrows"},
@@ -65,18 +65,18 @@ local function customPage(self)
     -- Name tweaks that only Forever's name formats use.
     if namespace.Client:Flavor() == "forever" then
         add({"switch", "firstNameOnly", "First name only", 194, -269, "firstNameOnly"})
-        add({"text", "Elite and rare markers", 22, -466})
-        add({"button", "Icons", 194, -458, 164, function() cycleMarkerStyle(self) end, "classificationMarkerStyle"})
+        add({"text", "Elite and rare markers", 22, -492})
+        add({"button", "Icons", 194, -484, 164, function() cycleMarkerStyle(self) end, "classificationMarkerStyle"})
     end
     add({"call", function(menu, frame)
         local plateTypes = namespace.PlateTypeMenu:Create(menu)
         menu:CreateButton(frame, "Plate Types", 22, -122, 336, function() menu:TogglePanel(plateTypes) end)
     end})
-    add({"button", "Profiles", 22, -503, 164, function() toggleProfiles(self) end})
-    add({"button", "Reset to Standard", 194, -503, 164, function() self:ConfirmResetDefaults() end})
-    add({"button", "Encounter Rules", 22, -547, 336, function() toggleEncounterRules(self) end})
-    add({"switch", nil, "Dispels I can use", 22, -589, "showOwnDispels", true})
-    add({"switch", nil, "Dispels for everyone", 194, -589, "showAllDispels", true})
+    add({"button", "Profiles", 22, -521, 164, function() toggleProfiles(self) end})
+    add({"button", "Reset to Standard", 194, -521, 164, function() self:ConfirmResetDefaults() end})
+    add({"button", "Encounter Rules", 22, -558, 336, function() toggleEncounterRules(self) end})
+    add({"switch", nil, "Dispels I can use", 22, -593, "showOwnDispels", true})
+    add({"switch", nil, "Dispels for everyone", 194, -593, "showAllDispels", true})
     add({"switch", nil, "Interrupts I can use", 22, -619, "showOwnInterrupts", true})
     add({"switch", nil, "Interrupts for everyone", 194, -619, "showAllInterrupts", true})
     add({"switch", "npcAbovePlayers", "Show NPC nameplates above players", 22, -709, "npcAbovePlayers"})
@@ -84,6 +84,7 @@ local function customPage(self)
     add({"switch", "blizzardThreatFallback", "Fallback to PlateCanvas % if Blizzard has none", 22, -679,
         "blizzardThreatFallback"})
     add({"switch", "whiteTargetOutline", "White target outline", 194, -353, "whiteTargetOutline"})
+    add({"switch", "easyTotemTarget", "Easy Totem Target", 22, -456, "easyTotemTarget"})
     -- Last, so the widgets above keep their creation order.
     add({"text", "Design (reloads the UI)", 22, -745})
     add({"call", function(menu) menu.controls.design = menu:CreateDesignDropdown() end})

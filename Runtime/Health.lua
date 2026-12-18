@@ -316,11 +316,21 @@ function Runtime:GetHealthColor(unit, identity)
     return Config.colors[colorKey]
 end
 
+-- A hidden name cannot be joined with its marker in Lua; the font string formats both.
+function Runtime:ApplyPlateName(view)
+    local identity = view.identity
+    if identity.namePrefix then
+        view.name:SetFormattedText("%s%s", identity.namePrefix, identity.name)
+    else
+        view.name:SetText(identity.name)
+    end
+end
+
 -- Names change with the classification marker style and furniture setting.
 function Runtime:RefreshClassificationMarkers()
     for unit, view in pairs(self.activePlates) do
         view.identity = self:BuildPlateIdentity(unit)
-        view.name:SetText(view.identity.name)
+        self:ApplyPlateName(view)
         view.identityNameApplied = true
     end
 end
@@ -350,7 +360,7 @@ function Runtime:UpdateHealth(unit, recolor, absorb)
     if not view then return end
     local identity = self:GetPlateIdentity(view, function() return self:BuildPlateIdentity(unit) end)
     if not view.identityNameApplied then
-        view.name:SetText(identity.name)
+        self:ApplyPlateName(view)
         view.identityNameApplied = true
     end
     local barShown = view.showHealthBar ~= false

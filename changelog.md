@@ -1,7 +1,16 @@
 # Changelog
 
+## 1.0.9
+
+- Added **Easy Totem Target** below **Easier Target** in the custom nameplate settings. Enemy totems appear at 130% of normal size and full opacity, above other mobs even when those mobs are targeted or casting. The switch is off by default and works independently of **Easier Target**. WoW still controls the clickable area.
+- Moved the **Easier Target** label and dropdown slightly lower to improve spacing.
+- Fixed missing elite and rare markers on supported Classic clients when WoW restricts access to an NPC's name.
+- Fixed a Lua error that could occur when opening Blizzard's nameplate preview.
+
 ## 1.0.8
 
+- Expanded **Easier Target** with a dropdown for enemy NPCs, enemy and neutral NPCs, enemy NPCs and players, or all nameplates. The settings preview reflects the selected mode.
+- Added **White target outline** to make the current target easier to spot.
 - Added a **Design** dropdown to the main menu. Choose **Classic**, **Round & Soft**, or **Flat & Dark** for the settings window. Changing designs reloads the UI and leaves your nameplates unchanged.
 - Added an optional main menu setting to draw NPC nameplates above player nameplates, even when a player is targeted.
 

@@ -116,7 +116,7 @@ local function attachView(self, unit, basePlate, guid, kind)
     self:ApplyHealthTextFonts(view)
     self:ApplyHealthTextPositions(view)
     if kind.friendlyNpc or kind.friendlyPlayer then
-        view.name:SetText(view.identity.name)
+        self:ApplyPlateName(view)
         view.identityNameApplied = true
     end
     self.activePlates[unit] = view

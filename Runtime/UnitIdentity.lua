@@ -135,11 +135,11 @@ function Runtime:BuildPlateIdentity(unit)
     local isPlayer = safe(UnitIsPlayer(unit), nil)
     local readableName = safe(rawName, nil)
 
-    local name
+    local name, namePrefix
     if isPlayer then
         name = DisplayText:FormatPlayerName(rawName, surname, flavor)
     elseif not (Config.hideFurnitureNames and (isFurniture(readableName) or isFurniture(ruleName))) then
-        name = DisplayText:FormatNpcName(ruleName or rawName, classification, flavor)
+        name, namePrefix = DisplayText:FormatNpcName(ruleName or rawName, classification, flavor)
     end
 
     return {
@@ -151,6 +151,7 @@ function Runtime:BuildPlateIdentity(unit)
         isPlayer = isPlayer or false,
         reaction = safe(UnitReaction(unit, "player"), nil),
         name = name,
+        namePrefix = namePrefix,
     }
 end
 
