@@ -172,6 +172,9 @@ function Runtime:AddPlate(unit)
     local category = view and view.unitCategory
     if not category and isPlayer ~= true and (not view or canAttack ~= true) then
         category = self:GetUnitCategory(unit)
+    elseif Config.easyTotemTarget and canAttack and isPlayer ~= true and (not category or category == "minion") then
+        -- Summons can appear before WoW supplies their creature type.
+        if self:GetUnitCategory(unit) == "totem" then category = "totem" end
     end
     if category == "critter" and isPlayer ~= true then
         -- The creature type can resolve before the unit's disposition.

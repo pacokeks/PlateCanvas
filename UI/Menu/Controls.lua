@@ -197,6 +197,8 @@ function Menu:CreateSharedPlateControls(bars, text)
         local name, label, x, key = unpack(aura)
         self.controls[name] = self:CreateCheckbox(self.barPanel, label, x, -252, function() self.core:Toggle(key) end)
     end
+    self.controls.debuffsAboveName = self:CreateCheckbox(self.barPanel,
+        "Debuffs in front of enemy name and level", 22, -444, function() self.core:Toggle("debuffsAboveName") end)
 end
 
 function Menu:CreateCritterNamesControl()

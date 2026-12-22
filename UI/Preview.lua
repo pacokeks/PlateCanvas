@@ -211,6 +211,7 @@ end
 
 -- Two buffs in a row from the left, two debuffs from the right with their timers.
 local function placeAuras(self, view)
+    Runtime:ApplyDebuffPriority(view, true)
     view.importantBuffLayer:SetShown(Runtime:ShouldShowPlateAura(view, "showBuffs"))
     view.auraLayer:SetShown(Runtime:ShouldShowPlateAura(view, "showDebuffs"))
     local buffSize = Config.auraIconSize * PlateTypes:Value(view, "buffSize", Config.buffSizeLevel) / 5

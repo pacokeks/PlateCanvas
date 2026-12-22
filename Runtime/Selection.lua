@@ -27,6 +27,18 @@ local function setLevel(frame, level)
     if frame:GetFrameLevel() ~= level then frame:SetFrameLevel(level) end
 end
 
+function Runtime:ApplyDebuffPriority(view, preview)
+    local front = view.healthForeground
+    local foreground = Config.debuffsAboveName and not view.friendlyNpc and not view.friendlyPlayer
+    if preview then
+        -- The preview icons are children one level above their layer.
+        setLevel(view.auraLayer, math.max(0, front:GetFrameLevel() + (foreground and 1 or -2)))
+    else
+        setStrata(view.auraLayer, "BACKGROUND")
+        setLevel(view.auraLayer, foreground and front:GetFrameLevel() + 1 or 0)
+    end
+end
+
 function Runtime:UpdatePlatePriority(unit, view)
     local priority = view.isTarget and 2 or self.castingPlates[unit] and 1 or 0
     -- Keep the position anchored to the plate, outside its distance-sorted render tree.
@@ -36,21 +48,19 @@ function Runtime:UpdatePlatePriority(unit, view)
     if view.unit and (detached or view:GetParent() == UIParent) then
         local parent = detached and UIParent or view.basePlate
         if view:GetParent() ~= parent then view:SetParent(parent) end
-        local strata
-        if view.easyTotem then
-            strata = "HIGH"
-        elseif Config.npcAbovePlayers then
-            local player = view.friendlyPlayer or view.identity.isPlayer
-            strata = player and "LOW" or "MEDIUM"
-        else
-            strata = view.blizzardUnitFrame:GetFrameStrata()
-        end
-        setStrata(view, strata)
-        setStrata(view.importantBuffLayer, strata)
     end
+    -- Keep live plates below the minimap. Order them within BACKGROUND by frame level.
+    setStrata(view, "BACKGROUND")
+    setStrata(view.importantBuffLayer, "BACKGROUND")
     local lift = priority * LEVEL_STEP
+    if view.easyTotem then
+        lift = lift + 20000
+    elseif Config.npcAbovePlayers and not (view.friendlyPlayer or view.identity.isPlayer) then
+        lift = lift + 10000
+    end
     setLevel(view, view.normalFrameLevel + lift)
     setLevel(view.importantBuffLayer, view.normalBuffFrameLevel + lift)
+    self:ApplyDebuffPriority(view)
 end
 
 function Runtime:SetCastingPlate(unit, view, casting)

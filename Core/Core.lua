@@ -30,6 +30,7 @@ local SWITCHES = {
     firstNameOnly = false, hideFurnitureNames = true,
     blizzardThreatPercent = false, blizzardThreatFallback = true,
     showCastTargetName = true, highlightImportantCasts = true, showBuffs = true, showDebuffs = true,
+    debuffsAboveName = false,
     showOwnDispels = true, showAllDispels = false, showOwnInterrupts = true, showAllInterrupts = false,
 }
 
@@ -54,6 +55,7 @@ local SWITCH_REDRAW = {
     blizzardThreatPercent = redraw("ApplyColors"), blizzardThreatFallback = redraw("ApplyColors"),
     highlightImportantCasts = redraw("RefreshImportantCasts"),
     showBuffs = redraw("ApplyAuraSettings"), showDebuffs = redraw("ApplyAuraSettings"),
+    debuffsAboveName = redrawMarks,
     showOwnDispels = redraw("ApplyAuraSettings"), showAllDispels = redraw("ApplyAuraSettings"),
     showOwnInterrupts = redraw("RefreshCastCooldowns", true),
     showAllInterrupts = redraw("RefreshCastCooldowns", true),

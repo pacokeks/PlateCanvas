@@ -115,6 +115,7 @@ function Menu:RefreshSharedPlateControls()
     end
     controls.buffs:Refresh(Config.showBuffs)
     controls.debuffs:Refresh(Config.showDebuffs)
+    controls.debuffsAboveName:Refresh(Config.debuffsAboveName)
 
     local element = self.textCategory
     self:ShowChoice(controls.textCategory, Shared.TEXT_CATEGORIES, element)

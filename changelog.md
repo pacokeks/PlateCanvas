@@ -1,59 +1,113 @@
 # Changelog
 
+## 1.1.0
+
+### Added
+
+- Added an option under Modify Bars to draw debuffs in front of enemy names and levels without moving the icons.
+
+### Changed
+
+- Reduced the **Easy Totem Target** size bonus from 30% to 20%.
+
+### Fixed
+
+- Fixed custom nameplates and their icons appearing over the minimap.
+- Fixed enemy totems staying at normal size when WoW reports their creature type late.
+
 ## 1.0.9
 
+### Added
+
 - Added **Easy Totem Target** below **Easier Target** in the custom nameplate settings. Enemy totems appear at 130% of normal size and full opacity, above other mobs even when those mobs are targeted or casting. The switch is off by default and works independently of **Easier Target**. WoW still controls the clickable area.
+
+### Changed
+
 - Moved the **Easier Target** label and dropdown slightly lower to improve spacing.
+
+### Fixed
+
 - Fixed missing elite and rare markers on supported Classic clients when WoW restricts access to an NPC's name.
 - Fixed a Lua error that could occur when opening Blizzard's nameplate preview.
 
 ## 1.0.8
 
-- Expanded **Easier Target** with a dropdown for enemy NPCs, enemy and neutral NPCs, enemy NPCs and players, or all nameplates. The settings preview reflects the selected mode.
+### Added
+
 - Added **White target outline** to make the current target easier to spot.
 - Added a **Design** dropdown to the main menu. Choose **Classic**, **Round & Soft**, or **Flat & Dark** for the settings window. Changing designs reloads the UI and leaves your nameplates unchanged.
 - Added an optional main menu setting to draw NPC nameplates above player nameplates, even when a player is targeted.
 
+### Changed
+
+- Expanded **Easier Target** with a dropdown for enemy NPCs, enemy and neutral NPCs, enemy NPCs and players, or all nameplates. The settings preview reflects the selected mode.
+
 ## 1.0.7
+
+### Added
+
 - **Blizzard threat %:** Enable this option in the main menu to see your threat relative to the tank's. While tanking, you see your threat relative to the next player on the threat list. Values can exceed 100%.
 - **Per-enemy fallback:** By default, enemies with a missing Blizzard percentage or one that rounds to zero show the scaled PlateCanvas percentage instead. This also applies when playing solo. Each nameplate switches back as soon as Blizzard provides a usable value. You can disable the fallback in the main menu.
 - **Client support:** Added separate addon manifests for Mainline, Mists, TBC, Vanilla, and Camelot.
 
 ## 1.0.6
+
+### Added
+
 - **Dispel indicators:** Removable enemy Magic and Enrage buffs show a green-bordered icon even when regular buffs are hidden. The default shows buffs the current character can remove. **Dispels for everyone** is off by default.
 - **Interrupt indicators:** Interruptible enemy casts and channels use different colors when your interrupt is ready or on cooldown. **Interrupts for everyone** also highlights interruptible abilities on characters without an interrupt and is off by default.
-- **Furniture names:** The filter is enabled by default and recognizes "Kurzer Holzsitz" when the client exposes a readable name. Blizzard can restrict access to names and GUIDs in instances, which prevents matching individual objects there.
 - **Nameplate diagnostics:** Use `/platecanvas check` to inspect visible nameplates without targeting them. Use `/platecanvas check NamePlate1` to inspect a specific frame. The report includes the unit token, displayed name, GUID, and whether the client restricts access to the name or GUID.
 
+### Changed
+
+- **Furniture names:** The filter is enabled by default and recognizes "Kurzer Holzsitz" when the client exposes a readable name. Blizzard can restrict access to names and GUIDs in instances, which prevents matching individual objects there.
+
 ## 1.0.5
+
+### Added
+
 - **Threat color steps:** Threat colors now fade in three steps (at 70 / 80 / 90 % threat) toward the next threat state instead of switching all at once. This also works with the client's protected (secret) threat values, using Blizzard's color curves. As DPS the bar shifts toward the aggro color, as a tank who lost threat it shifts back toward the secure color. Toggle under Colors → Threat → "Color steps by threat %" (on by default).
 - **Threat percent text:** New text element "Threat percent" shows your threat on enemy nameplates. Size and position are adjustable. It uses the threat color by default and can be switched to white, with no, normal, or thick outline. The colored number follows the same threat color steps as the bar.
-- **Fix:** The threat percent now shows on real nameplates, not only in the settings preview. The client hands out threat percentages as protected (secret) values, which were previously discarded.
+
+### Fixed
+
+- **Threat percent text:** The threat percent now shows on real nameplates, not only in the settings preview. The client hands out threat percentages as protected (secret) values, which were previously discarded.
 
 ## 1.0.4
+
+### Changed
+
 - **Nameplate colors:** Caster mobs now have dark blue nameplates, making them easier to distinguish from already-pulled mobs you have aggro on as a tank.
 
 ## 1.0.3
 
 This release documents improvements already available in PlateCanvas 1.0.2.
 
-- **Refactor:** Split the nameplate renderer and settings UI into smaller modules to make the addon easier to maintain.
-- **Lua fixes:** Fixed errors that could occur when settings tried to refresh custom nameplate features while Blizzard nameplate mode was active.
-- **Startup:** PlateCanvas creates the settings window when you first open it, reducing the UI work done at startup.
+### Added
+
 - **Quest indicators:** Under **Position → Quest Marker**, you can show, move, resize, or thicken the outline of the `!` marker. With Questie installed, **Position → Questie Loot Icon** lets you enable, move, and resize the loot icon beside custom nameplates.
 - **Movable settings:** Drag the settings window by its title bar to reposition it.
 
+### Changed
+
+- **Refactor:** Split the nameplate renderer and settings UI into smaller modules to make the addon easier to maintain.
+- **Startup:** PlateCanvas creates the settings window when you first open it, reducing the UI work done at startup.
+
+### Fixed
+
+- **Lua fixes:** Fixed errors that could occur when settings tried to refresh custom nameplate features while Blizzard nameplate mode was active.
+
 ## 1.0.2
 
-### Target and Focus
+### Added
 
 - The active target's health bar is highlighted by default at 25% opacity. You can turn the highlight off or adjust it from 0% to 100%.
-- When nameplates overlap, the active target appears in front, followed by casting enemies and then all other nameplates.
 - The optional Plater-style double arrows scale their size and spacing with the health bar height. This option is off by default.
 - The dark focus shading and turquoise focus border can be toggled independently. Both are on by default. You can switch between target and focus in the preview.
-
-### Quest Markers and Font
-
 - Under **Position → Quest Marker**, you can toggle, move, and resize the `!` quest marker or give it a thicker outline.
 - With Questie installed, **Position → Questie Loot Icon** lets you show its loot icon next to the PlateCanvas health bar and adjust its position and size. This option is off by default. If you see two loot icons, turn off Questie's own nameplate icons.
+
+### Changed
+
+- When nameplates overlap, the active target appears in front, followed by casting enemies and then all other nameplates.
 - **Accidental Presidency** is bundled as the default font and works without Plater. Saved font selections are preserved.
