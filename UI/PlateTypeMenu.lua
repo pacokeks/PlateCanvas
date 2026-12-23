@@ -8,35 +8,11 @@ for _, entry in ipairs(PlateTypes.types) do
 end
 
 local function dropdown(parent, width, x, y, options, get, select)
-    if MenuUtil then
-        local widget = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
-        widget:SetSize(width, 26)
-        widget:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
-        widget:SetupMenu(function(_, root)
-            for _, entry in ipairs(options()) do
-                root:CreateRadio(entry[2], function(key) return get() == key end, select, entry[1])
-            end
-        end)
-        widget.Refresh = widget.GenerateMenu
-        return widget
-    end
-    local widget = CreateFrame("Frame", nil, parent, "UIDropDownMenuTemplate")
-    widget:SetPoint("TOPLEFT", parent, "TOPLEFT", x - 16, y + 4)
-    UIDropDownMenu_SetWidth(widget, width - 24)
-    UIDropDownMenu_Initialize(widget, function(_, level)
-        for _, entry in ipairs(options()) do
-            local key = entry[1]
-            local info = UIDropDownMenu_CreateInfo()
-            info.text, info.checked = entry[2], key == get()
-            info.func = function() select(key) end
-            UIDropDownMenu_AddButton(info, level)
-        end
-    end)
-    function widget:Refresh()
-        for _, entry in ipairs(options()) do
-            if entry[1] == get() then UIDropDownMenu_SetText(self, entry[2]); return end
-        end
-    end
+    local Menu = namespace.Menu
+    local function isSelected(key) return get() == key end
+    local widget = Menu:CreateChoiceDropdown(parent, nil, options, isSelected, select,
+        {x, y, x - 16, y + 4, width}, "TOPLEFT")
+    function widget:Refresh() Menu:ShowChoice(self, options, isSelected) end
     return widget
 end
 
@@ -49,12 +25,8 @@ function Editor:Apply(field, value, category)
 end
 
 function Editor:PickColor(field, category)
-    local picker = ColorPickerFrame
-    if not picker then
-        local load = C_AddOns and C_AddOns.LoadAddOn or LoadAddOn
-        if load then load("Blizzard_ColorPicker") end
-        picker = ColorPickerFrame
-    end
+    local Menu = namespace.Menu
+    local picker = Menu:GetColorPicker()
     if not picker then return end
     local key = self.type
     local style = PlateTypes.styles[key]
@@ -66,19 +38,11 @@ function Editor:PickColor(field, category)
         self:Refresh()
         namespace.Preview:Refresh()
     end
-    local function apply() change({picker:GetColorRGB()}) end
-    local function cancel() change(original) end
-    picker:Hide()
-    if picker.SetupColorPickerAndShow then
-        picker:SetupColorPickerAndShow({r = initial[1], g = initial[2], b = initial[3],
-            hasOpacity = false, swatchFunc = apply, cancelFunc = cancel})
-    else
-        picker.func, picker.opacityFunc, picker.cancelFunc = nil, nil, cancel
-        picker.hasOpacity = false
-        picker:SetColorRGB(unpack(initial, 1, 3))
-        picker.func = apply
-        picker:Show()
-    end
+    Menu:OpenColorPicker(self, {
+        r = initial[1], g = initial[2], b = initial[3],
+        apply = function() change({picker:GetColorRGB()}) end,
+        cancel = function() change(original) end,
+    })
 end
 
 function Editor:GetColor(field, category)

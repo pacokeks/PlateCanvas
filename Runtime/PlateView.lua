@@ -254,14 +254,12 @@ local function buildTexts(view)
 
     view.level = label(front)
     view.level:SetFont(Config.levelFont, Config.levelFontSize, Config.expresswayFontFlags)
-    Runtime:ApplyNameSize(view)
 
     view.factionBadge = front:CreateTexture(nil, "OVERLAY")
     view.factionBadge:Hide()
 
     view.healthText = label(front)
     view.healthPercentText = label(front)
-    Runtime:ApplyHealthTextFonts(view)
 end
 
 -- Cast bar -----------------------------------------------------------------------------
@@ -360,26 +358,7 @@ local function kickIcon(layer)
     return frame, icon, cooldown
 end
 
--- Plain aura icons for clients without native aura containers.
-local function plainAuraIcons(view)
-    local size = AuraGroups:DebuffSize()
-    local anchor = view.auraAnchor
-    local stride = (size.iconSize + size.iconSpacing) * anchor.horizontalStep
-    for index = 1, Config.auraMaxCount * 2 do
-        local aura = CreateFrame("Frame", nil, view.auraLayer)
-        aura:SetSize(size.iconSize, size.iconSize * Config.auraIconHeight / Config.auraIconSize)
-        aura:SetPoint(anchor.itemPoint, view.auraLayer, anchor.itemPoint, (index - 1) * stride, 0)
-        aura.icon = aura:CreateTexture(nil, "ARTWORK")
-        aura.icon:SetAllPoints()
-        aura.count = aura:CreateFontString(nil, "OVERLAY")
-        aura.count:SetFont(Config.font, size.fontSize, "OUTLINE")
-        aura.count:SetPoint("BOTTOMRIGHT", aura, "BOTTOMRIGHT")
-        aura:Hide()
-        view.auras[index] = aura
-    end
-end
-
-local function buildAuras(view, isPreview)
+local function buildAuras(view)
     local front = view.healthForeground
     view.auraAnchor = AuraGroups:DebuffAnchor()
     view.auraLayer = auraLayer(front, view.auraAnchor, "BACKGROUND", 0)
@@ -392,7 +371,6 @@ local function buildAuras(view, isPreview)
     view.kickIndicator, view.kickIcon, view.kickCooldown = kickIcon(view.importantBuffLayer)
 
     view.auras = {}
-    if not isPreview and not Shared.supportsNativeAuraContainers() then plainAuraIcons(view) end
 end
 
 -- Plate ------------------------------------------------------------------------------------
@@ -410,24 +388,26 @@ local function createPlateView(basePlate, isPreview)
     if view.SetIgnoreParentScale then view:SetIgnoreParentScale(true) end
     view:SetScale(Config.scale)
     view:SetSize(Config.healthWidth, Config.healthHeight + Config.castHeight)
-    Runtime:ApplyPlatePosition(view, basePlate, isPreview)
 
     buildHealth(view)
     buildMarks(view)
     buildTexts(view)
     buildCast(view, isPreview)
-    buildAuras(view, isPreview)
+    buildAuras(view)
 
-    for _, category in ipairs(PLACED_TEXTS) do Runtime:ApplyTextPosition(view, category) end
-    Runtime:ApplyCastFonts(view)
-    for _, category in ipairs(PLACED_CAST_TEXTS) do Runtime:ApplyTextPosition(view, category) end
-    Runtime:ApplyTextColors(view)
-    Runtime:ApplyBoldText(view)
     return view
 end
 
 function Runtime:CreatePreviewView(parent)
     local view = createPlateView(parent, true)
+    self:ApplyPlatePosition(view, parent, true)
+    self:ApplyNameSize(view)
+    self:ApplyHealthTextFonts(view)
+    for _, category in ipairs(PLACED_TEXTS) do self:ApplyTextPosition(view, category) end
+    self:ApplyCastFonts(view)
+    for _, category in ipairs(PLACED_CAST_TEXTS) do self:ApplyTextPosition(view, category) end
+    self:ApplyTextColors(view)
+    self:ApplyBoldText(view)
     -- The sample shows no kick cooldown marker.
     for _, part in ipairs({view.interruptMarkerClip, view.interruptMarkerTrack}) do part:Hide() end
     -- Preview aura layers close with the menu instead of staying on UIParent.
@@ -490,7 +470,6 @@ function Runtime:PreparePlateView(view, unit, basePlate)
     view.isChannel, view.markerInterruptible = nil, nil
     view.kickRecordedForCast = false
     view.level:SetText(nil)
-    view.castTarget:SetText(nil)
     Shared.resetCastTimer(view)
 
     view.identity = self:BuildPlateIdentity(unit)
@@ -505,6 +484,7 @@ function Runtime:PreparePlateView(view, unit, basePlate)
 
     self:ApplyTextColors(view)
     self:ApplyCastFonts(view)
+    view.castTarget:SetText(nil)
     self:ApplyTypeBackground(view)
     self:ApplyAuraPositions(view)
     for _, category in ipairs(RESTYLED_TEXTS) do self:ApplyTextPosition(view, category) end

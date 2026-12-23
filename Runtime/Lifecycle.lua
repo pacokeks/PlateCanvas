@@ -9,7 +9,6 @@ local Config = namespace.Config
 local DisplayText = namespace.DisplayText
 local FriendlyNames = namespace.FriendlyNames
 local PlateTypes = namespace.PlateTypes
-local NameplateCVars = namespace.NameplateCVars
 local TextSettings = namespace.TextSettings
 local friendlyNpcOption = namespace.GetFriendlyNpcOption
 local hasNpcName = Shared.hasNpcName
@@ -104,14 +103,14 @@ end
 -- Sets up a view for a unit whose plate is ready, and fills it with the unit's state.
 -- kind holds friendlyNpc, friendlyPlayer and neutralNpc.
 local function attachView(self, unit, basePlate, guid, kind)
-    local view = self:AcquirePlateView(basePlate, Shared.createPlateView)
+    local view, created = self:AcquirePlateView(basePlate, Shared.createPlateView)
     -- A pooled view may still be listed under the unit it showed before.
     if view.unit ~= unit and self.activePlates[view.unit] == view then self:RemovePlate(view.unit) end
     view.plateGUID = guid
     view.friendlyNpc, view.friendlyPlayer, view.neutralNpc = kind.friendlyNpc, kind.friendlyPlayer, kind.neutralNpc
     view.npcTitleText = nil
-    self:ApplyNpcPresentation(view)
     self:PreparePlateView(view, unit, basePlate)
+    if created then self:ApplyBoldText(view) end
     self:ApplyTextPosition(view, "name")
     self:ApplyHealthTextFonts(view)
     self:ApplyHealthTextPositions(view)
@@ -124,9 +123,7 @@ local function attachView(self, unit, basePlate, guid, kind)
     if kind.friendlyNpc then self:SetNpcTitle(view, DisplayText:GetNpcTitle(unit)) end
     if kind.friendlyPlayer then self:SetNpcTitle(view, FriendlyNames:Guild(unit)) end
     self:UpdateFactionBadge(unit)
-    NameplateCVars:FitStacking(basePlate, view)
     self:CreateNativeAuraContainers(view, unit)
-    self:UpdateSelectionIndicator(unit, view)
     self:UpdateRaidTarget(unit)
     self:UpdateFixate(unit, view)
     self:UpdateHealth(unit)
@@ -221,7 +218,8 @@ function Runtime:AddPlate(unit)
         self.friendlyNpcAttachPending = true
         return nil, "protected-in-combat"
     end
-    if view then
+    if view and (category ~= view.unitCategory or (type(reaction) == "number" and
+        (reaction ~= view.identity.reaction or neutralNpc ~= view.neutralNpc))) then
         local oldType = PlateTypes:GetKey(view)
         view.unitCategory = category
         if type(reaction) == "number" then
@@ -359,6 +357,7 @@ function Runtime:RemovePlate(unit)
     local view = self.activePlates[unit]
     if not view then return end
 
+    self.pendingHealth[unit], self.pendingAuras[unit], self.pendingThreat[unit] = nil, nil, nil
     self.activePlates[unit] = nil
     view.unit, view.plateGUID, view.isTarget = nil, nil, false
     view:Hide()
@@ -374,12 +373,14 @@ function Runtime:RemovePlate(unit)
     for _, key in ipairs(CONTAINERS) do
         if view[key] then view[key]:SetEnabled(false) end
     end
+    for i = 1, view.shownAuraCount or 0 do self.pandemicButtons[view.auras[i]] = nil end
     view.auraLayer:Hide()
     view.importantBuffLayer:Hide()
 end
 
 function Runtime:ReleaseAllPlates()
     self.visiblePlateElapsed = nil
+    wipe(self.pendingThreat)
     self.pendingPlates = {}
     self.friendlyNpcAttachPending = nil
     -- Collected first: RemovePlate changes both tables.

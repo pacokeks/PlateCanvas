@@ -173,7 +173,13 @@ function Runtime:UpdatePandemicButton(button, data, now)
             timer:SetTextColor(unpack(color))
             button.pandemicTimerColor = color
         end
-        if button.pandemicOwnTimer then timer:SetText(remainingText(remaining)) end
+        if button.pandemicOwnTimer then
+            local text = remainingText(remaining)
+            if text ~= button.pandemicText then
+                timer:SetText(text)
+                button.pandemicText = text
+            end
+        end
     end
     button.pandemicActive = active
 end
@@ -199,24 +205,31 @@ local function groupOptions(group, box)
 end
 
 -- box: layer, anchor, groups, lineSize and the defaults initialize, iconSize, iconSpacing.
+-- The container starts without groups; see BuildAuraGroups.
 local function nativeContainer(box, unit)
     local container = CreateFrame("AuraContainer", nil, box.layer, "CustomAuraContainerTemplate")
     local point = box.anchor.itemPoint
     container:SetFrameLevel(box.layer:GetFrameLevel())
     container:SetSize(1, 1)
     container:SetPoint(point, box.layer, point, 0, 0)
-    for _, group in ipairs(box.groups) do
-        local options = groupOptions(group, box)
-        container:AddAuraGroup(group.key, group.filter, options)
-        container:SetAuraGroupLayout(group.key, options.layout)
-    end
     container:SetFlowLayoutAnchorPoint(point)
     container:SetFlowLayoutGrowthDirection(AnchorUtil.FlowDirection[box.anchor.flowDirection],
         AnchorUtil.FlowDirection.Up)
     container:SetFlowLayoutMaximumLineSize(box.lineSize)
     container:SetEnabled(true)
     container:SetUnit(unit)
-    return container
+    box.container, box.built = container, {}
+    return box
+end
+
+local function addGroup(box, group)
+    local options = groupOptions(group, box)
+    -- The container reads its unit anew when it is switched back on.
+    box.container:SetEnabled(false)
+    box.container:AddAuraGroup(group.key, group.filter, options)
+    box.container:SetAuraGroupLayout(group.key, options.layout)
+    box.container:SetEnabled(true)
+    box.built[group.key] = true
 end
 
 -- Buff groups split into the buff line and the crowd control line, each group with
@@ -233,6 +246,8 @@ local function buffLines()
         line[#line + 1] = {
             key = group.key, filter = group.filter, candidateFilters = group.candidateFilters,
             maxFrameCount = group.maxFrameCount, keepLongest = group.keepLongest,
+            friendlyPlayer = group.friendlyPlayer, dispelMode = group.dispelMode, purgeable = group.purgeable,
+            crowdControl = group.crowdControl, deathKnight = group.deathKnight,
             iconSize = Config.auraIconSize, initializeFrame = initialize,
         }
     end
@@ -259,7 +274,7 @@ function Runtime:CreateNativeAuraContainers(view, unit)
     end
 
     local debuff = AuraGroups:DebuffSize()
-    view.auraContainer = nativeContainer({
+    local debuffBox = nativeContainer({
         layer = view.auraLayer, anchor = view.auraAnchor, groups = AuraGroups.debuffGroups,
         lineSize = AuraGroups:ContainerOptions({iconSize = debuff.iconSize, iconSpacing = debuff.iconSpacing,
             maxCount = Config.auraMaxCount}).layout.maximumLineSize,
@@ -276,10 +291,18 @@ function Runtime:CreateNativeAuraContainers(view, unit)
     local buffs, crowdControl = buffLines()
     local lineSize = AuraGroups:BuffLineSize({iconSize = Config.auraIconSize,
         iconSpacing = Config.auraIconSpacing, maxCount = Config.auraMaxCount})
-    view.importantBuffContainer = nativeContainer({layer = scaled, anchor = view.importantBuffAnchor,
+    local buffBox = nativeContainer({layer = scaled, anchor = view.importantBuffAnchor,
         groups = buffs, lineSize = lineSize}, unit)
-    view.crowdControlContainer = nativeContainer({layer = view.importantBuffLayer,
+    -- This container is anchored to the buff container. The client allows that only when both have
+    -- the template's layout restriction from birth, through their parent.
+    local restricted = CreateFrame("Frame", nil, view.importantBuffLayer, "DisableUntrustedLayoutScriptsTemplate")
+    restricted:SetFrameLevel(view.importantBuffLayer:GetFrameLevel())
+    restricted:SetAllPoints()
+    local crowdControlBox = nativeContainer({layer = restricted,
         anchor = view.importantBuffAnchor, groups = crowdControl, lineSize = lineSize}, unit)
+    view.auraBoxes = {debuffBox, buffBox, crowdControlBox}
+    view.auraContainer, view.importantBuffContainer, view.crowdControlContainer =
+        debuffBox.container, buffBox.container, crowdControlBox.container
 
     self:ApplyAuraPositions(view)
     self:ApplyAuraVisibility(view)
@@ -314,31 +337,67 @@ function Runtime:ShouldShowPlateAura(view, key)
     return PlateTypes:ShowsAura(view, key, view.showHealthBar ~= false)
 end
 
--- Groups are switched on and off through their frame limit.
-local function setLimit(container, group, enabled)
-    container:SetAuraGroupMaxFrameCount(group.key, enabled and (group.maxFrameCount or Config.auraMaxCount) or 0)
+-- Whether the plate shows a group with its current type and settings.
+local function wantsGroup(group, state)
+    -- Forever has no death knights.
+    if group.deathKnight and Client:Flavor() == "forever" then return false end
+    if group.purgeable then return state.dispelMode == group.dispelMode end
+    -- Friendly players and everyone else have separate groups.
+    if state.friendlyPlayer ~= (group.friendlyPlayer == true) then return false end
+    if group.dispelMode and state.dispelMode ~= group.dispelMode then return false end
+    if group.crowdControl or group.debuff then return state.debuffs end
+    return state.buffs
 end
 
-function Runtime:ApplyAuraVisibility(view)
-    local debuffs = self:ShouldShowPlateAura(view, "showDebuffs")
-    local buffs = self:ShouldShowPlateAura(view, "showBuffs")
-    local friendlyPlayer = view.friendlyPlayer == true
-    local dispelMode = AuraGroups:DispelMode(view)
-    -- Friendly players and everyone else have separate groups.
-    local function forThisUnit(group) return friendlyPlayer == (group.friendlyPlayer == true) end
-
-    for _, group in ipairs(AuraGroups.debuffGroups) do
-        setLimit(view.auraContainer, group, debuffs and forThisUnit(group))
-    end
-    for _, group in ipairs(AuraGroups.buffGroups) do
-        local enabled
-        if group.purgeable then
-            enabled = dispelMode == group.dispelMode
-        else
-            enabled = (group.crowdControl and debuffs or not group.crowdControl and buffs) and forThisUnit(group)
-            if group.dispelMode then enabled = enabled and dispelMode == group.dispelMode end
+-- Groups are switched on and off through their frame limit. A group that is not built yet
+-- waits for BuildAuraGroups. mayBuild: asked before each group; without it none is built.
+-- Returns whether every wanted group is built.
+function Runtime:ApplyAuraVisibility(view, mayBuild)
+    local state = {
+        debuffs = self:ShouldShowPlateAura(view, "showDebuffs"),
+        buffs = self:ShouldShowPlateAura(view, "showBuffs"),
+        friendlyPlayer = view.friendlyPlayer == true, dispelMode = AuraGroups:DispelMode(view),
+    }
+    local complete = true
+    for _, box in ipairs(view.auraBoxes) do
+        for _, group in ipairs(box.groups) do
+            local wanted = wantsGroup(group, state)
+            if wanted and not box.built[group.key] then
+                if complete and mayBuild and mayBuild() then addGroup(box, group) else complete = false end
+            end
+            if box.built[group.key] then
+                box.container:SetAuraGroupMaxFrameCount(group.key,
+                    wanted and (group.maxFrameCount or Config.auraMaxCount) or 0)
+            end
         end
-        setLimit(group.crowdControl and view.crowdControlContainer or view.importantBuffContainer, group, enabled)
+    end
+    if not complete then self.pendingAuraGroups[view] = true end
+    return complete
+end
+
+-- The client builds ten icons with every group, a few milliseconds each. Many plates that
+-- appear together would freeze the game, so their groups are spread over the next frames:
+-- at least one per frame, then more until this many milliseconds are used up.
+local BUILD_BUDGET = 5
+
+function Runtime:BuildAuraGroups()
+    local start = debugprofilestop and debugprofilestop()
+    local count = 0
+    local function mayBuild()
+        if count > 0 and not (start and debugprofilestop() - start < BUILD_BUDGET) then return false end
+        count = count + 1
+        return true
+    end
+    -- The target goes first.
+    local view = next(self.pendingAuraGroups)
+    for candidate in pairs(self.pendingAuraGroups) do
+        if candidate.isTarget then view = candidate end
+    end
+    while view do
+        -- A released plate asks again when it is shown the next time.
+        if view.unit and not self:ApplyAuraVisibility(view, mayBuild) then return end
+        self.pendingAuraGroups[view] = nil
+        view = next(self.pendingAuraGroups)
     end
 end
 
@@ -356,8 +415,20 @@ end
 
 -- Own icon frames ---------------------------------------------------------------------------
 
+local function createIcon(view, index, size)
+    local aura = CreateFrame("Frame", nil, view.auraLayer)
+    aura:SetSize(size.iconSize, size.iconSize * Config.auraIconHeight / Config.auraIconSize)
+    aura.icon = aura:CreateTexture(nil, "ARTWORK")
+    aura.icon:SetAllPoints()
+    aura.count = aura:CreateFontString(nil, "OVERLAY")
+    aura.count:SetFont(Config.font, size.fontSize, "OUTLINE")
+    aura.count:SetPoint("BOTTOMRIGHT", aura, "BOTTOMRIGHT")
+    view.auras[index] = aura
+    return aura
+end
+
 local function clearIcon(self, aura)
-    aura.pandemicData = nil
+    self.pandemicButtons[aura] = nil
     self:UpdatePandemicButton(aura, nil, 0)
     aura:Hide()
 end
@@ -391,7 +462,7 @@ local function fillIcons(self, view, unit, dispelMode, outOfCombat, pandemicOnly
         -- Buffs continue after the dispellable ones already shown.
         local x = helpful and dispels * stride or 0
         -- Friendly players get the full count per pass, others on top of their dispels.
-        local limit = math.min(#view.auras, Config.auraMaxCount + (view.friendlyPlayer and shown or dispels))
+        local limit = math.min(Config.auraMaxCount * 2, Config.auraMaxCount + (view.friendlyPlayer and shown or dispels))
         for index = 1, 40 do
             if shown >= limit then break end
             local ok, raw = pcall(C_UnitAuras.GetAuraDataByIndex, unit, index, pass.filter)
@@ -410,22 +481,34 @@ local function fillIcons(self, view, unit, dispelMode, outOfCombat, pandemicOnly
             if data and (asDispel or asAura) then
                 shown = shown + 1
                 if asDispel then dispels = dispels + 1 end
-                local aura = view.auras[shown]
-                aura.pandemicData = Rules.pandemic[spell] and data or nil
-                self:UpdatePandemicButton(aura, aura.pandemicData, GetTime and GetTime() or 0)
-                aura:SetParent(layer)
-                aura:SetScale(scale)
-                aura:ClearAllPoints()
-                aura:SetPoint(anchor.itemPoint, layer, anchor.itemPoint, x * direction / scale, 0)
+                local aura = view.auras[shown] or createIcon(view, shown, size)
+                local pandemic = Rules.pandemic[spell] and data or nil
+                self.pandemicButtons[aura] = pandemic
+                self:UpdatePandemicButton(aura, pandemic, GetTime and GetTime() or 0)
+                local offset = x * direction / scale
+                if aura.layer ~= layer or aura.scale ~= scale or aura.offset ~= offset then
+                    aura:SetParent(layer)
+                    aura:SetScale(scale)
+                    aura:ClearAllPoints()
+                    aura:SetPoint(anchor.itemPoint, layer, anchor.itemPoint, offset, 0)
+                    aura.layer, aura.scale, aura.offset = layer, scale, offset
+                end
                 x = x + stride
-                aura.icon:SetTexture(safe(data.icon, nil))
+                local texture = safe(data.icon, nil)
+                if aura.texture ~= texture then
+                    aura.icon:SetTexture(texture)
+                    aura.texture = texture
+                end
                 if asDispel and not aura.dispelBorder then
                     local border = AuraGroups.borders.purgeable
                     aura.dispelBorder = edges(aura, border.thickness, border.color)
                 end
                 for _, edge in ipairs(aura.dispelBorder or {}) do edge:SetShown(asDispel == true) end
                 local stacks = safe(data.applications, 0)
-                aura.count:SetText(stacks > 1 and stacks or "")
+                if aura.stacks ~= stacks then
+                    aura.count:SetText(stacks > 1 and stacks or "")
+                    aura.stacks = stacks
+                end
                 aura:Show()
             end
         end
@@ -444,7 +527,8 @@ function Runtime:UpdateAuras(unit)
     if outOfCombat or pandemicOnly or dispelMode ~= "off" then
         shown = fillIcons(self, view, unit, dispelMode, outOfCombat, pandemicOnly)
     end
-    for index = shown + 1, #view.auras do clearIcon(self, view.auras[index]) end
+    for index = shown + 1, view.shownAuraCount or 0 do clearIcon(self, view.auras[index]) end
+    view.shownAuraCount = shown
 end
 
 function Runtime:ApplyBuffSizeToView(view)

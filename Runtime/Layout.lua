@@ -133,17 +133,22 @@ function Runtime:ApplyTargetHealthHeight(view, isTarget)
     view.platerArrows = platerArrows
 end
 
-function Runtime:ResizePlate(unit, view)
-    -- Friendly NPCs may use another size while fighting.
-    local fighting = view.friendlyNpc and DisplayText:SafeValue(UnitAffectingCombat(unit), false)
-    local width, height = PlateTypes:GetDimensions(view, fighting)
-    self:ApplyPlatePosition(view, view.basePlate)
+-- The plate and its bars; fill and absorb sit inside their insets.
+function Runtime:SetBarWidths(view, width, height)
     local fill = PlateGeometry:Inset(width, height, Config.healthInset, Config.healthRightExtension).width
     local absorb = PlateGeometry:Inset(width, height, Config.absorbInset).width
     for frame, value in pairs({[view] = width, [view.emptyBar] = width, [view.healthForeground] = width,
         [view.health] = fill, [view.absorbBar] = absorb}) do
         frame:SetWidth(value)
     end
+end
+
+function Runtime:ResizePlate(unit, view)
+    -- Friendly NPCs may use another size while fighting.
+    local fighting = view.friendlyNpc and DisplayText:SafeValue(UnitAffectingCombat(unit), false)
+    local width, height = PlateTypes:GetDimensions(view, fighting)
+    self:ApplyPlatePosition(view, view.basePlate)
+    self:SetBarWidths(view, width, height)
     self:ApplyCastLayout(view, width)
     self:ApplyNameSize(view)
     -- Forces the height pass in the selection update.
@@ -250,6 +255,7 @@ function Runtime:ApplyColors()
             self:ApplyCastFill(view, Config.colors.interruptedCast)
             self:ApplyCastBackground(view)
         elseif self.castingPlates[unit] then
+            self:ApplyCastBackground(view)
             updateCastVisual(view, view.interruptCooldown)
         end
         self:UpdateHealth(unit, true, false)

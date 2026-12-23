@@ -88,9 +88,7 @@ function Runtime:RefreshQuestieIcons()
     end
 end
 
-function Runtime:UpdateProfileDetails(unit, view, identity)
-    self:UpdateQuestieIcon(unit, view)
-    local npc = identity.profileNpcId
+local function updateHealthMarkers(view, npc)
     local thresholds = not view.nameOnlyNpc and not view.friendlyPlayer and
         Config.highlightImportantCasts and namespace.healthMarkers[npc]
     if thresholds or view.profileMarkers then
@@ -109,7 +107,14 @@ function Runtime:UpdateProfileDetails(unit, view, identity)
             marker:Show()
         end
     end
+end
 
+function Runtime:UpdateProfileDetails(unit, view, identity, threatOnly)
+    local npc = identity.profileNpcId
+    if not threatOnly then
+        self:UpdateQuestieIcon(unit, view)
+        updateHealthMarkers(view, npc)
+    end
     if view.nameOnlyNpc or view.friendlyPlayer then
         if view.profileMarkerText then view.profileMarkerText:SetText(nil) end
         return
@@ -247,9 +252,16 @@ function Runtime:UpdateThreatText(view)
         view.threatText = text
     end
     local offset = Config.textOffsets.threatPercent
-    text:ClearAllPoints()
-    text:SetPoint("LEFT", view.healthForeground, "LEFT", 3 + offset.x, offset.y)
-    text:SetFont(Config.healthFont, Config.threatTextSize, THREAT_OUTLINES[Config.threatTextOutline])
+    if text.offsetX ~= offset.x or text.offsetY ~= offset.y then
+        text:ClearAllPoints()
+        text:SetPoint("LEFT", view.healthForeground, "LEFT", 3 + offset.x, offset.y)
+        text.offsetX, text.offsetY = offset.x, offset.y
+    end
+    local font, size, flags = Config.healthFont, Config.threatTextSize, THREAT_OUTLINES[Config.threatTextOutline]
+    if text.appliedFont ~= font or text.appliedSize ~= size or text.appliedFlags ~= flags then
+        text:SetFont(font, size, flags)
+        text.appliedFont, text.appliedSize, text.appliedFlags = font, size, flags
+    end
     local color = Config.threatTextColored and view.threatState and
         self:GetThreatColor(view.threatState, percent, true)
     if color then
@@ -353,24 +365,23 @@ local function percentText(unit, health, maximum)
     end
 end
 
+function Runtime:RecolorPlate(unit, view, threatOnly)
+    if view.showHealthBar ~= false then setStatusBarColor(view.health, self:GetHealthColor(unit, view.identity)) end
+    self:UpdateThreatText(view)
+    self:UpdateProfileDetails(unit, view, view.identity, threatOnly)
+end
+
 -- recolor: also redo color, threat text and profile details (default on);
 -- absorb: also redo the absorb bar (default on).
 function Runtime:UpdateHealth(unit, recolor, absorb)
     local view = self.activePlates[unit]
     if not view then return end
-    local identity = self:GetPlateIdentity(view, function() return self:BuildPlateIdentity(unit) end)
     if not view.identityNameApplied then
         self:ApplyPlateName(view)
         view.identityNameApplied = true
     end
-    local barShown = view.showHealthBar ~= false
-    if recolor ~= false then
-        if barShown then setStatusBarColor(view.health, self:GetHealthColor(unit, identity)) end
-        self:UpdateThreatText(view)
-        self:UpdateProfileDetails(unit, view, identity)
-    end
-    if not barShown then return end
-
+    if recolor ~= false then self:RecolorPlate(unit, view) end
+    if view.showHealthBar == false then return end
     local health, maximum = UnitHealth(unit), UnitHealthMax(unit)
     view.health:SetMinMaxValues(0, maximum)
     view.health:SetValue(health)

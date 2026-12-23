@@ -55,8 +55,10 @@ function Runtime:GetPlayerRole()
     return self.playerRole
 end
 
-function Runtime:RefreshPlayerRole()
+-- keepTanks: for the player's own auras, which cannot change the group's tanks.
+function Runtime:RefreshPlayerRole(keepTanks)
     self.playerRole = nil
+    if not keepTanks then self.groupTanks = nil end
     return self:GetPlayerRole()
 end
 
@@ -83,11 +85,6 @@ local function unitFlag(test, unit)
     return safe(test and test(unit), false)
 end
 
-function Runtime:GetPlateIdentity(view, build)
-    view.identity = view.identity or build()
-    return view.identity
-end
-
 -- Players have no category.
 function Runtime:GetUnitCategory(unit)
     local isPlayer = safe(UnitIsPlayer and UnitIsPlayer(unit), nil)
@@ -95,16 +92,26 @@ function Runtime:GetUnitCategory(unit)
     local creature, creatureID
     if UnitCreatureType then creature, creatureID = UnitCreatureType(unit) end
     creature = safe(creature, nil)
-    return UnitStyle:Category({
+    local isPet = unitFlag(UnitIsOtherPlayersPet, unit)
+    local category = UnitStyle:Category({
         isPlayer = isPlayer,
         creatureType = creature,
         creatureTypeID = safe(creatureID, nil),
         isTotem = creature == creatureTypeName(11, "Totem"),
         isCritter = creature == creatureTypeName(8, "Critter"),
         isWildPet = unitFlag(UnitIsWildBattlePet, unit),
-        isPet = unitFlag(UnitIsOtherPlayersPet, unit),
+        isPet = isPet,
         playerControlled = unitFlag(UnitPlayerControlled, unit),
     })
+    -- Forever summons can have a name before their creature type is available.
+    if Config.easyTotemTarget and not isPet and (category == "minion" or (not category and not creature))
+        and Client:Flavor() == "forever" then
+        local name = safe(UnitName(unit), nil)
+        if name and (name:match("^Totem ") or name:match(" Totem$") or name:match(" Totem [IVX]+$")) then
+            return "totem"
+        end
+    end
+    return category
 end
 
 local function unitRank(unit, flavor, classification)
@@ -222,6 +229,22 @@ function Runtime:UpdateFixate(unit, view)
     return changed
 end
 
+-- Roster and role events refresh the player role and invalidate this list.
+local function groupTanks()
+    local tanks = {}
+    local inRaid = IsInRaid and IsInRaid()
+    local members = GetNumGroupMembers and GetNumGroupMembers() or 0
+    local prefix = inRaid and "raid" or "party"
+    for index = 1, inRaid and members or members - 1 do
+        local member = prefix .. index
+        if (UnitGroupRolesAssigned and UnitGroupRolesAssigned(member) == "TANK") or
+            (GetPartyAssignment and GetPartyAssignment("MAINTANK", member)) then
+            tanks[#tanks + 1] = member
+        end
+    end
+    return tanks
+end
+
 function Runtime:GetCurrentThreatState(unit, threatStatus)
     local isInGroup = IsInGroup and IsInGroup() or false
     local role = self:GetPlayerRole()
@@ -237,18 +260,12 @@ function Runtime:GetCurrentThreatState(unit, threatStatus)
     local _, instanceType = IsInInstance()
     if instanceType ~= "party" and instanceType ~= "raid" then return state end
 
-    local inRaid = IsInRaid and IsInRaid()
-    local members = GetNumGroupMembers and GetNumGroupMembers() or 0
-    local prefix = inRaid and "raid" or "party"
-    for index = 1, inRaid and members or members - 1 do
-        local member = prefix .. index
-        if (UnitGroupRolesAssigned and UnitGroupRolesAssigned(member) == "TANK") or
-            (GetPartyAssignment and GetPartyAssignment("MAINTANK", member)) then
-            local memberThreat = DisplayText:SafeValue(UnitThreatSituation(member, unit), nil)
-            if (memberThreat and memberThreat >= 2) or
-                (UnitIsUnit and DisplayText:SafeValue(UnitIsUnit(unit .. "target", member), false)) then
-                return state
-            end
+    if not self.groupTanks then self.groupTanks = groupTanks() end
+    for _, member in ipairs(self.groupTanks) do
+        local memberThreat = DisplayText:SafeValue(UnitThreatSituation(member, unit), nil)
+        if (memberThreat and memberThreat >= 2) or
+            (UnitIsUnit and DisplayText:SafeValue(UnitIsUnit(unit .. "target", member), false)) then
+            return state
         end
     end
     return "dpsNoTank"

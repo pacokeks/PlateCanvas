@@ -6,6 +6,10 @@ local _, namespace = ...
 local Runtime = {
     activePlates = {},        -- unit -> view
     pendingPlates = {},       -- unit -> retry deadline
+    pendingHealth = {},       -- unit -> whether maximum health also changed
+    pendingAuras = {},        -- unit -> view
+    pendingAuraGroups = {},   -- view -> true, some aura groups are still to be built
+    pendingThreat = {},       -- unit -> true, player covers all plates
     castingPlates = {},       -- unit -> view
     friendlyPlates = {},      -- unit -> Blizzard plate left to Blizzard
     friendlyFactionBadges = {},
@@ -25,7 +29,8 @@ end
 function Runtime:RefreshUpdateDriver()
     if not self.frame then return end
     local busy = self.visiblePlateElapsed or next(self.activePlates) or next(self.pendingPlates)
-    self.frame:SetScript("OnUpdate", busy and self.onUpdateHandler or nil)
+    local handler = busy and self.onUpdateHandler or nil
+    if self.frame:GetScript("OnUpdate") ~= handler then self.frame:SetScript("OnUpdate", handler) end
 end
 
 return Runtime

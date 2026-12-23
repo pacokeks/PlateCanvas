@@ -140,7 +140,7 @@ local HANDLERS = {
         if unit ~= "player" then return end
         local Runtime = namespace.Runtime
         local before = Runtime.playerRole
-        if Runtime:RefreshPlayerRole() ~= before then BlizzardRuntime:ApplyColors() end
+        if Runtime:RefreshPlayerRole(true) ~= before then BlizzardRuntime:ApplyColors() end
     end,
     PLAYER_SPECIALIZATION_CHANGED = roleChanged, PLAYER_ROLES_ASSIGNED = roleChanged,
     UPDATE_SHAPESHIFT_FORM = roleChanged, TRAIT_CONFIG_UPDATED = roleChanged,
@@ -186,12 +186,6 @@ function BlizzardRuntime:Enable()
     end
     namespace.Runtime:RefreshPlayerRole()
     trackVisible()
-end
-
-function BlizzardRuntime:Disable()
-    active = false
-    if listener then listener:UnregisterAllEvents() end
-    forgetAll()
 end
 
 -- Settings of the custom plates: they are saved and take effect once custom plates are

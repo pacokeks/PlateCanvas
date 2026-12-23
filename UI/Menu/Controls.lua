@@ -14,36 +14,44 @@ local TARGET_STYLES = Shared.TARGET_STYLES
 local NAMEPLATE_MODES = Shared.NAMEPLATE_MODES
 local POSITION_SETTINGS = Shared.POSITION_SETTINGS
 
--- A dropdown of {key, label} choices (a list, or a function returning one when the
--- choices change): the menu API on clients that have it, the old UIDropDownMenu
--- otherwise. place = {x, y, legacyX, legacyY, width}.
+-- A dropdown of choices (a list, or a function returning one when the choices change):
+-- the menu API on clients that have it, the old UIDropDownMenu otherwise. A choice is
+-- {key = ..., label = ...} or {key, label}. place = {x, y, legacyX, legacyY, width},
+-- measured from the parent's corner (default top right).
 local function listOf(choices)
     if type(choices) == "function" then return choices() end
     return choices
 end
 
-function Menu:CreateChoiceDropdown(parent, legacyName, choices, isSelected, select, place)
+local function keyAndLabel(choice)
+    return choice.key or choice[1], choice.label or choice[2]
+end
+
+function Menu:CreateChoiceDropdown(parent, legacyName, choices, isSelected, select, place, corner)
     local x, y, legacyX, legacyY, width = unpack(place)
+    corner = corner or "TOPRIGHT"
     if MenuUtil then
         local dropdown = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
         dropdown:SetSize(width, 26)
-        dropdown:SetPoint("TOPRIGHT", parent, "TOPRIGHT", x, y)
+        dropdown:SetPoint(corner, parent, corner, x, y)
         dropdown:SetupMenu(function(_, root)
             for _, choice in ipairs(listOf(choices)) do
-                root:CreateRadio(choice.label, isSelected, select, choice.key)
+                local key, label = keyAndLabel(choice)
+                root:CreateRadio(label, isSelected, select, key)
             end
         end)
         return dropdown
     end
     local dropdown = CreateFrame("Frame", legacyName, parent, "UIDropDownMenuTemplate")
-    dropdown:SetPoint("TOPRIGHT", parent, "TOPRIGHT", legacyX, legacyY)
+    dropdown:SetPoint(corner, parent, corner, legacyX, legacyY)
     UIDropDownMenu_SetWidth(dropdown, width - 24)
     UIDropDownMenu_Initialize(dropdown, function(_, level)
         for _, choice in ipairs(listOf(choices)) do
+            local key, label = keyAndLabel(choice)
             local info = UIDropDownMenu_CreateInfo()
-            info.text = choice.label
-            info.checked = isSelected(choice.key)
-            info.func = function() select(choice.key) end
+            info.text = label
+            info.checked = isSelected(key)
+            info.func = function() select(key) end
             UIDropDownMenu_AddButton(info, level)
         end
     end)
@@ -55,8 +63,9 @@ end
 function Menu:ShowChoice(dropdown, choices, selected)
     if dropdown.GenerateMenu then return dropdown:GenerateMenu() end
     for _, choice in ipairs(listOf(choices)) do
-        if choice.key == selected or type(selected) == "function" and selected(choice.key) then
-            UIDropDownMenu_SetText(dropdown, choice.label)
+        local key, label = keyAndLabel(choice)
+        if key == selected or type(selected) == "function" and selected(key) then
+            UIDropDownMenu_SetText(dropdown, label)
             return
         end
     end

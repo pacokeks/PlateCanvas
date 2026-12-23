@@ -29,10 +29,10 @@ local HEART_STRIKE = spellSet(206930, 228645)
 -- Auras no plate shows in its regular groups.
 local HIDDEN_SPELLS = spellSet(33917, 430589, 1270065, 1287555, 1287663, 1287665, 55078, 206930, 228645)
 
--- A group for an aura that is applied in several copies; only the longest is shown.
+-- A group for a death knight aura that is applied in several copies; only the longest is shown.
 local function longestCopy(key, filter, spells)
     return {key = key, filter = filter, candidateFilters = {includeSpellIDs = spells},
-        maxFrameCount = 1, keepLongest = true}
+        maxFrameCount = 1, keepLongest = true, deathKnight = true}
 end
 
 AuraGroups.debuffGroups = {
@@ -41,6 +41,8 @@ AuraGroups.debuffGroups = {
     longestCopy("deduplicatedPlayerDebuff206930", MY_DEBUFFS, spellSet(206930, 228645)),
     {key = "playerDebuffs", filter = MY_DEBUFFS, excludeSpellIDs = true},
 }
+
+for _, group in ipairs(AuraGroups.debuffGroups) do group.debuff = true end
 
 local heartStrike = longestCopy("deduplicatedHeartStrike", CROWD_CONTROL, HEART_STRIKE)
 heartStrike.crowdControl = true
@@ -137,7 +139,7 @@ end
 -- Buff icons show their tooltip, also in combat, but take no clicks.
 function AuraGroups:BuffInteraction()
     return {enableMouse = true, enableClicks = false, hideTooltipInCombat = false,
-        useNativeTooltip = true, tooltipAnchor = "ANCHOR_RIGHT"}
+        tooltipAnchor = "ANCHOR_RIGHT"}
 end
 
 function AuraGroups:TimerText()

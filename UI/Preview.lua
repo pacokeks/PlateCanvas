@@ -6,7 +6,6 @@ local _, namespace = ...
 
 local Config = namespace.Config
 local Runtime = namespace.Runtime
-local PlateGeometry = namespace.PlateGeometry
 local AuraGroups = namespace.AuraGroups
 local PlateTypes = namespace.PlateTypes
 
@@ -179,9 +178,7 @@ local function applyShape(self, view)
     local width, height = PlateTypes:GetDimensions(view)
     Runtime:ApplyNpcPresentation(view)
     view.unitCategory = sample
-    local fill = PlateGeometry:Inset(width, height, Config.healthInset, Config.healthRightExtension).width
-    local absorb = PlateGeometry:Inset(width, height, Config.absorbInset).width
-    view:SetWidth(width)
+    Runtime:SetBarWidths(view, width, height)
     Runtime:ApplyPlatePosition(view, self.frame, true)
     local special = sample == "minion" or sample == "totem" or sample == "critter"
     view.easyTotem = Config.easyTotemTarget and sample == "totem"
@@ -189,10 +186,6 @@ local function applyShape(self, view)
         not view.friendlyPlayer and not view.friendlyNpc, view.plateType == "enemyPlayer",
         special, sample == "neutral" and 4 or 3)
     view.isTarget = not self.showFocus
-    view.emptyBar:SetWidth(width)
-    view.health:SetWidth(fill)
-    view.absorbBar:SetWidth(absorb)
-    view.healthForeground:SetWidth(width)
     Runtime:ApplyCastLayout(view, width)
     Runtime:ApplyAuraPositions(view)
     Runtime:ApplyTypeBackground(view)

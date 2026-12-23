@@ -1,10 +1,24 @@
 # Changelog
 
+## 1.1.1
+
+### Fixed
+
+- Fixed **Easy Totem Target** missing totems on Forever when WoW lists them as minions or hasn't reported their creature type yet. PlateCanvas now checks German and English totem names in those cases.
+
+### Performance
+
+- Reduced freezes on large pulls by spreading buff and debuff icon creation over several frames, starting with your target. Each nameplate creates only the icons it needs.
+- New nameplates now lay out text once. Adding or removing nameplates no longer repeatedly resets the frame update handler.
+- Custom nameplates now combine repeated health, threat, and aura updates within each frame. Aura timers track active icons directly.
+- Switching targets or focus now redraws only the affected nameplates.
+- Reduced repeated checks for tanks, fixates, and unit types during combat. Threat updates reuse the text layout and skip Questie and health markers. Cast updates skip health and absorbs.
+
 ## 1.1.0
 
 ### Added
 
-- Added an option under Modify Bars to draw debuffs in front of enemy names and levels without moving the icons.
+- Added **Debuffs in front of enemy name and level** under **Modify Bars** to draw debuffs over the text without moving the icons.
 
 ### Changed
 
@@ -41,6 +55,7 @@
 ### Changed
 
 - Expanded **Easier Target** with a dropdown for enemy NPCs, enemy and neutral NPCs, enemy NPCs and players, or all nameplates. The settings preview reflects the selected mode.
+- Stable releases now publish the addon ZIP and release notes to CurseForge automatically.
 
 ## 1.0.7
 
@@ -48,12 +63,12 @@
 
 - **Blizzard threat %:** Enable this option in the main menu to see your threat relative to the tank's. While tanking, you see your threat relative to the next player on the threat list. Values can exceed 100%.
 - **Per-enemy fallback:** By default, enemies with a missing Blizzard percentage or one that rounds to zero show the scaled PlateCanvas percentage instead. This also applies when playing solo. Each nameplate switches back as soon as Blizzard provides a usable value. You can disable the fallback in the main menu.
-- **Client support:** Added separate addon manifests for Mainline, Mists, TBC, Vanilla, and Camelot.
 
 ## 1.0.6
 
 ### Added
 
+- **Client support:** Added separate addon manifests for Mainline, Mists, TBC, Vanilla, and Camelot.
 - **Dispel indicators:** Removable enemy Magic and Enrage buffs show a green-bordered icon even when regular buffs are hidden. The default shows buffs the current character can remove. **Dispels for everyone** is off by default.
 - **Interrupt indicators:** Interruptible enemy casts and channels use different colors when your interrupt is ready or on cooldown. **Interrupts for everyone** also highlights interruptible abilities on characters without an interrupt and is off by default.
 - **Nameplate diagnostics:** Use `/platecanvas check` to inspect visible nameplates without targeting them. Use `/platecanvas check NamePlate1` to inspect a specific frame. The report includes the unit token, displayed name, GUID, and whether the client restricts access to the name or GUID.
@@ -111,3 +126,10 @@ This release documents improvements already available in PlateCanvas 1.0.2.
 
 - When nameplates overlap, the active target appears in front, followed by casting enemies and then all other nameplates.
 - **Accidental Presidency** is bundled as the default font and works without Plater. Saved font selections are preserved.
+
+## 1.0.1
+
+### Added
+
+- Released the first public version of PlateCanvas with customizable health bars, cast bars, buffs, debuffs, and target indicators.
+- Added `/platecanvas debug target` to capture a report for your target's nameplate. Use `/platecanvas debug on` and `/platecanvas debug off` to start and stop recording nameplate diagnostics.

@@ -134,6 +134,7 @@ function Runtime:ShowEncounterCastEffect(view, style, priority, tint)
     for index = count + 1, #effect.dots do effect.dots[index]:Hide() end
     view.encounterCastStyle = style
     view.encounterCastAlpha = 0.4 + priority * 0.15
+    effect:SetAlpha(view.encounterCastAlpha)
     effect:Show()
     self:AnimateEncounterCast(view, GetTime())
 end
@@ -143,13 +144,11 @@ function Runtime:AnimateEncounterCast(view, now)
     if not style then return end
     local time = now * Rules.appearance.speed
     if style == "important" then
-        effect:SetAlpha(view.encounterCastAlpha)
         local count = Rules.appearance.dots
         local width = view.cast:GetWidth()
         for index = 1, count do
-            local dot = effect.dots[index]
-            dot:ClearAllPoints()
-            dot:SetPoint("BOTTOM", effect, "BOTTOMLEFT", ((time + (index - 1) / count) % 1) * width, 0)
+            -- The same anchor point again replaces the old position.
+            effect.dots[index]:SetPoint("BOTTOM", effect, "BOTTOMLEFT", ((time + (index - 1) / count) % 1) * width, 0)
         end
     else
         effect:SetAlpha(view.encounterCastAlpha * (0.75 + 0.25 * math.sin(time * math.pi * 2)))
@@ -353,12 +352,12 @@ function Runtime:UpdateCast(unit, event)
     if view.interruptCooldown and (event == nil or MARKER_EVENTS[event]) then placeKickMarker(view) end
     bindCastTime(self, view)
 
+    self:ApplyCastBackground(view)
     updateCastVisual(view, view.interruptCooldown)
     self:SetCastingPlate(unit, view, true)
     view.castSpellID = spellID
     self:UpdateImportantCast(view)
     view.cast:Show()
-    self:UpdateHealth(unit)
     self:UpdateProfilePower(unit, view)
 end
 

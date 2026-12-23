@@ -117,18 +117,24 @@ function Runtime:ApplySelectionVisuals(view, isTarget, isFocus)
     view.healthMarker:SetShown(barShown and isTarget)
 end
 
-function Runtime:UpdateSelectionIndicator(unit, view)
+-- While the plate stays target, focus or neither: changedOnly skips everything, keepMarks
+-- only the marks, for events that change stacking, emphasis or height.
+function Runtime:UpdateSelectionIndicator(unit, view, changedOnly, keepMarks)
     local isTarget = safe(UnitIsUnit(unit, "target"), false)
     local isFocus = safe(UnitIsUnit(unit, "focus"), false)
-    view.isTarget = isTarget
+    local unchanged = view.isTarget == isTarget and view.isFocus == isFocus
+    if changedOnly and unchanged then return end
+    view.isTarget, view.isFocus = isTarget, isFocus
     self:UpdatePlatePriority(unit, view)
-    self:ApplySelectionVisuals(view, isTarget, isFocus)
+    if not (keepMarks and unchanged) then self:ApplySelectionVisuals(view, isTarget, isFocus) end
     self:UpdatePlateEmphasis(unit, view, isTarget)
     self:ApplyTargetHealthHeight(view, isTarget)
 end
 
-function Runtime:UpdateSelectionIndicators()
-    for unit, view in pairs(self.activePlates) do self:UpdateSelectionIndicator(unit, view) end
+function Runtime:UpdateSelectionIndicators(changedOnly, keepMarks)
+    for unit, view in pairs(self.activePlates) do
+        self:UpdateSelectionIndicator(unit, view, changedOnly, keepMarks)
+    end
     self:UpdateHoverIndicators()
 end
 

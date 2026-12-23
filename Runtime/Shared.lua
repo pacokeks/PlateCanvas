@@ -111,7 +111,6 @@ end
 -- Fill color and kick marker of an enemy cast: kick ready or not, protected casts in
 -- their own color. The values may be secret, so the client picks between colors.
 function Shared.updateCastVisual(view, cooldown)
-    Runtime:ApplyCastBackground(view)
     local colors = Config.colors
     local base = view.isChannel and colors.channelCast or colors.normalCast
     local marker = view.interruptMarkerFrame

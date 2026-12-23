@@ -45,8 +45,10 @@ function Runtime:SetHealthLabels(view, amount, percentage)
     end
     if view.showHealthPercent and (view.splitHealth or not view.showHealthAmount) then
         view.healthPercentText:SetText(percentage)
-    else
+        view.percentLabelEmpty = false
+    elseif not view.percentLabelEmpty then
         view.healthPercentText:SetText(nil)
+        view.percentLabelEmpty = true
     end
 end
 

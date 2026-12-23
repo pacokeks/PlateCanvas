@@ -1,7 +1,7 @@
 local _, namespace = ...
 
 -- What the custom plates do on game events and on every frame, and switching the
--- renderer on and off. Each registered event has one entry in ON_EVENT.
+-- renderer on. Each registered event has one entry in ON_EVENT.
 
 local Runtime = namespace.Runtime
 local Shared = namespace.RuntimeShared
@@ -11,6 +11,7 @@ local Client = namespace.Client
 local DisplayText = namespace.DisplayText
 local FriendlyNames = namespace.FriendlyNames
 local NameplateCVars = namespace.NameplateCVars
+local Rules = namespace.Rules
 
 -- Mouseover, retried plates and pandemic timers are refreshed this often (seconds).
 local HOVER_INTERVAL = 0.15
@@ -37,22 +38,41 @@ local function retryPendingPlates(self)
 end
 
 local function refreshPandemics(self, now)
-    for button in pairs(self.pandemicButtons) do
-        if button:IsVisible() then
+    local enabled = Rules.appearance.pandemic
+    -- Fallback icons store their aura data here. Native buttons supply it on demand.
+    for button, aura in pairs(self.pandemicButtons) do
+        if aura ~= true then
+            self:UpdatePandemicButton(button, aura, now)
+        elseif enabled and button:IsVisible() then
             local _, data = button:GetAuraInstance()
             self:UpdatePandemicButton(button, data, now)
         elseif button.pandemicActive then
             self:UpdatePandemicButton(button, nil, now)
         end
     end
-    for _, view in pairs(self.activePlates) do
-        for _, aura in ipairs(view.auras or {}) do
-            if aura.pandemicData then self:UpdatePandemicButton(aura, aura.pandemicData, now) end
-        end
-    end
 end
 
 function Runtime:OnUpdate(elapsed)
+    -- Read the latest state once per plate, even when several hits land together.
+    for unit, absorb in pairs(self.pendingHealth) do
+        self.pendingHealth[unit] = nil
+        self:UpdateHealth(unit, false, absorb)
+    end
+    for unit, view in pairs(self.pendingAuras) do
+        self.pendingAuras[unit] = nil
+        if self:UpdateFixate(unit, view) then self.pendingThreat[unit] = true end
+        self:UpdateAuras(unit)
+    end
+    if next(self.pendingAuraGroups) then self:BuildAuraGroups() end
+    local pending = self.pendingThreat
+    if next(pending) then
+        local plates = pending.player and self.activePlates or pending
+        for unit in pairs(plates) do
+            local view = self.activePlates[unit]
+            if view then self:RecolorPlate(unit, view, true) end
+        end
+        wipe(pending)
+    end
     if self.visiblePlateElapsed then
         local due
         due, self.visiblePlateElapsed = self:AdvanceRefreshClock(self.visiblePlateElapsed, elapsed,
@@ -102,7 +122,8 @@ local function eachPlate(self, update)
 end
 
 local function recolor(self, unit)
-    self:UpdateHealth(unit, true, false)
+    local view = self.activePlates[unit]
+    if view then self:RecolorPlate(unit, view) end
 end
 
 local function recolorAll(self)
@@ -117,13 +138,12 @@ local function withView(update)
 end
 
 local function onCombatChange(self)
-    self:UpdateSelectionIndicators()
+    self:UpdateSelectionIndicators(false, true)
 end
 
--- Threat changes recolor one plate; the player's own threat list recolors all.
+-- A pull can send both threat events for every enemy before the next frame.
 local function onThreat(self, unit)
-    if unit == "player" then return recolorAll(self) end
-    recolor(self, unit)
+    if unit == "player" or self.activePlates[unit] then self.pendingThreat[unit] = true end
 end
 
 -- Talents, spec, role or pet decide the interrupt spell and the threat colors.
@@ -154,7 +174,7 @@ local function onSelectionChange(self, _, event)
         local token = target and not (target.IsForbidden and target:IsForbidden()) and Shared.getPlateUnit(target)
         self:RecordPlateDebug(token or "target", "target-changed")
     end
-    self:UpdateSelectionIndicators()
+    self:UpdateSelectionIndicators(true)
 end
 
 -- A name that arrives late replaces the placeholder, and with it the guild or NPC title.
@@ -182,12 +202,17 @@ end
 local function onAura(self, unit)
     if unit ~= "player" then
         local view = self.activePlates[unit]
-        if view and self:UpdateFixate(unit, view) then recolor(self, unit) end
-        return self:UpdateAuras(unit)
+        if view then self.pendingAuras[unit] = view end
+        return
     end
     local before = self.playerRole
-    local roleChanged = self:RefreshPlayerRole() ~= before
+    local roleChanged = self:RefreshPlayerRole(true) ~= before
+    local hadFixates = self.playerFixates and #self.playerFixates > 0
     self:ReadPlayerFixates()
+    if not hadFixates and #self.playerFixates == 0 then
+        if roleChanged then recolorAll(self) end
+        return
+    end
     eachPlate(self, function(_, plate, view)
         if self:UpdateFixate(plate, view) or roleChanged then recolor(self, plate) end
     end)
@@ -218,8 +243,10 @@ local ON_EVENT = {
         if self.activePlates[unit] or self.pendingPlates[unit] then self:RecordPlateDebug(unit, "removed") end
         self:RemovePlate(unit)
     end,
-    UNIT_HEALTH = function(self, unit) self:UpdateHealth(unit, false, false) end,
-    UNIT_MAXHEALTH = function(self, unit) self:UpdateHealth(unit, false, true) end,
+    UNIT_HEALTH = withView(function(self, unit)
+        if self.pendingHealth[unit] == nil then self.pendingHealth[unit] = false end
+    end),
+    UNIT_MAXHEALTH = withView(function(self, unit) self.pendingHealth[unit] = true end),
     UNIT_ABSORB_AMOUNT_CHANGED = withView(function(self, unit, view) self:UpdateAbsorbValues(unit, view) end),
     UNIT_THREAT_LIST_UPDATE = onThreat,
     UNIT_THREAT_SITUATION_UPDATE = onThreat,
@@ -228,7 +255,7 @@ local ON_EVENT = {
         local view = self.activePlates[unit]
         if view and ((Config.easyTotemTarget and view.unitCategory == "totem")
             or (Config.emphasisMode ~= "off" and Config.emphasisMode ~= "all")) then
-            self:UpdateSelectionIndicator(unit, view)
+            self:UpdateSelectionIndicator(unit, view, false, true)
         end
         recolor(self, unit)
         self:UpdateFactionBadge(unit)
@@ -244,9 +271,7 @@ local ON_EVENT = {
     UNIT_POWER_UPDATE = withView(function(self, unit, view) self:UpdateProfilePower(unit, view) end),
     UNIT_MAXPOWER = withView(function(self, unit, view) self:UpdateProfilePower(unit, view) end),
     UNIT_TARGET = withView(function(self, unit, view)
-        if not self:UpdateFixate(unit, view) and namespace.fixateTargets[view.identity.profileNpcId] then
-            self:UpdateProfileDetails(unit, view, view.identity)
-        end
+        self:UpdateFixate(unit, view)
         recolor(self, unit)
     end),
     UNIT_FLAGS = function(self, unit)
@@ -257,7 +282,7 @@ local ON_EVENT = {
         if view.friendlyNpc then
             self:ResizePlate(unit, view)
         else
-            self:UpdateSelectionIndicator(unit, view)
+            self:UpdateSelectionIndicator(unit, view, false, true)
         end
     end,
     QUEST_LOG_UPDATE = recolorAll,
@@ -324,7 +349,7 @@ function Runtime:OnEvent(event, unit, _, spellID, standardInterrupter, empowerIn
     if handler then handler(self, unit, event, spellID, standardInterrupter, empowerInterrupter) end
 end
 
--- Switching on and off ----------------------------------------------------------------------
+-- Switching on ------------------------------------------------------------------------------
 
 local function registerEvents(frame)
     local events = {"PLAYER_LEAVING_WORLD"}
@@ -383,21 +408,4 @@ function Runtime:Enable()
     self.visiblePlateElapsed = 0
     self:TrackVisiblePlates()
     self:RefreshUpdateDriver()
-end
-
--- State that belongs to one enabled session.
-local SESSION_FIELDS = {
-    "onUpdateHandler", "interruptSpellID", "interruptMarkerRefreshPending", "pendingPlayerKick",
-    "allyInterruptSpellID", "nativeSizePending", "viewDistancePending", "hoverRefreshElapsed",
-    "castTimeFormatter", "auraTimeFormatter",
-}
-
-function Runtime:Disable()
-    if not self.frame then return end
-    self.frame:UnregisterAllEvents()
-    self.frame:SetScript("OnUpdate", nil)
-    self.frame = nil
-    for _, field in ipairs(SESSION_FIELDS) do self[field] = nil end
-    self:ReleaseAllPlates()
-    FriendlyNames:RestoreFontObjects()
 end
