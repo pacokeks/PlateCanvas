@@ -18,6 +18,10 @@ end
 -- Target above casting plates above the rest, NPCs above players if wanted. Each
 -- priority step lifts the plate's frame levels by this much.
 local LEVEL_STEP = 1000
+-- The client caps frame levels at 10000; plates pushed past it lose the order of their layers.
+-- NPCs and totems therefore start three steps apart, and a plate's own level stays below one step.
+local NPC_LIFT, TOTEM_LIFT = 3 * LEVEL_STEP, 6 * LEVEL_STEP
+local MAX_BASE_LEVEL = LEVEL_STEP - 100
 
 local function setStrata(frame, strata)
     if frame:GetFrameStrata() ~= strata then frame:SetFrameStrata(strata) end
@@ -54,12 +58,13 @@ function Runtime:UpdatePlatePriority(unit, view)
     setStrata(view.importantBuffLayer, "BACKGROUND")
     local lift = priority * LEVEL_STEP
     if view.easyTotem then
-        lift = lift + 20000
+        lift = lift + TOTEM_LIFT
     elseif Config.npcAbovePlayers and not (view.friendlyPlayer or view.identity.isPlayer) then
-        lift = lift + 10000
+        lift = lift + NPC_LIFT
     end
-    setLevel(view, view.normalFrameLevel + lift)
-    setLevel(view.importantBuffLayer, view.normalBuffFrameLevel + lift)
+    local level = math.min(view.normalFrameLevel, MAX_BASE_LEVEL) + lift
+    setLevel(view, level)
+    setLevel(view.importantBuffLayer, level + view.normalBuffFrameLevel - view.normalFrameLevel)
     self:ApplyDebuffPriority(view)
 end
 

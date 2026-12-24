@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.2
+
+### Fixed
+
+- Fixed **Debuffs in front of enemy name and level** failing on NPCs with **Show NPC nameplates above players** enabled or on enemy totems with **Easy Totem Target** enabled.
+
 ## 1.1.1
 
 ### Fixed
