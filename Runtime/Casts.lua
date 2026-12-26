@@ -395,6 +395,7 @@ function Runtime:ApplyCastLayout(view, healthWidth)
         PlateGeometry:KickClipWidth(width, Config.castMarkerMaximumProgress, Config.castMarkerWidth), height)
     view.interruptMarkerFrame:SetHeight(height)
     self:ApplyCastTextWidths(view)
+    self:PlaceTargetName(view)
 end
 
 -- Room reserved per text: the timer fits about 2.6 digits, the target name a set

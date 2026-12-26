@@ -12,12 +12,14 @@ local _, namespace = ...
 --     })
 --
 -- colors may only use the keys in COLOR_KEYS and need all four channels. Anything left
--- out keeps the Classic look.
+-- out keeps the Classic look. layout = "tabs" uses the tabbed window of UI/Modern instead
+-- of the single page with side panels.
 
 local Designs = {list = {}, byKey = {}}
 namespace.Designs = Designs
 
-Designs.DEFAULT = "classic"
+-- Used until another design is picked; only other picks are saved.
+Designs.DEFAULT = "modern"
 
 -- Window colors a design may set (see MenuShared.COLORS); border colors the backdrop edge.
 local COLOR_KEYS = {
@@ -32,17 +34,22 @@ function Designs:Register(key, design)
         assert(#color == 4, "design " .. key .. ": color " .. name .. " needs r, g, b and a")
     end
     assert(design.backdrop == nil or type(design.backdrop) == "table", "design " .. key .. ": backdrop must be a table")
+    assert(design.layout == nil or design.layout == "tabs", "design " .. key .. ": unknown layout")
     design.key = key
     if not self.byKey[key] then self.list[#self.list + 1] = design end
     self.byKey[key] = design
 end
 
--- The window look PlateCanvas shipped with; it changes nothing.
-Designs:Register(Designs.DEFAULT, {label = "Classic"})
+-- The first look of PlateCanvas; it changes nothing.
+Designs:Register("classic", {label = "Classic"})
 
--- Unknown or removed designs fall back to Classic.
+-- Unknown or removed designs fall back to the default.
 function Designs:Get(key)
     return self.byKey[key] or self.byKey[self.DEFAULT]
+end
+
+function Designs:UsesTabs()
+    return self:Get(self.active).layout == "tabs"
 end
 
 -- The window palette and backdrop before any design, taken on first use.

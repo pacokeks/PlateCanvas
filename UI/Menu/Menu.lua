@@ -15,11 +15,6 @@ function Menu:Initialize(core)
     self:RegisterSettings()
 end
 
-local function readCVar(name)
-    local get = C_CVar and C_CVar.GetCVar or GetCVar
-    return get(name)
-end
-
 -- Blizzard's options list gets a small page with a button that opens the real window.
 function Menu:RegisterSettings()
     local page = CreateFrame("Frame")
@@ -56,21 +51,14 @@ end
 
 function Menu:Refresh()
     if not self.frame then return end
+    if self.modern then return self.modern:Refresh() end
     self:RefreshMode()
-    if self.controls.critterNames then
-        self.controls.critterNames:Refresh(readCVar(Shared.CRITTER_NAMES_CVAR) == "1")
-    end
+    for _, choice in ipairs(self.choices) do self:ShowChoice(choice.control, choice.choices, choice.isSelected) end
+    for _, switch in ipairs(self.switches) do switch.control:Refresh(switch.get()) end
     if Config.nameplateMode == "blizzard" then return refreshPreview() end
     self.refreshing = true
-    self:ShowChoice(self.controls.emphasis, namespace.UnitStyle.emphasisModes, Config.emphasisMode)
-    self:ShowChoice(self.controls.target, Shared.TARGET_STYLES, Config.targetStyle)
-    self:RefreshDesign()
-    -- Every page checkbox mirrors its Config switch.
-    for _, switch in ipairs(self.switches) do switch.control:Refresh(Config[switch.key]) end
     self:ShowSliderValue(self.controls.targetHighlightPercent, Config.targetHighlightPercent,
         Standard.targetHighlightPercent)
-    local markerStyle = self.controls.classificationMarkerStyle
-    if markerStyle then markerStyle:SetText(Config.classificationMarkerStyle == "letters" and "Letters" or "Icons") end
     self:ShowSliderValue(self.controls.targetArrowSpacing, Config.targetArrowSpacing, Standard.targetArrowSpacing)
     self:RefreshSharedPlateControls()
     self.refreshing = false
@@ -92,9 +80,9 @@ local TEXT_EXTRAS = {
         controls.threatTextThick:Refresh(Config.threatTextOutline == 2)
         menu:ShowSliderValue(controls.threatTextSize, Config.threatTextSize, 10)
     end},
-    {element = "questieIcon", frame = "questieIconControls", refresh = function(menu, controls)
-        controls.questieIcon:Refresh(Config.showQuestieIcon)
-        menu:ShowSliderValue(controls.questieIconSize, Config.questieIconSize, 12)
+    {element = "questIcon", frame = "questIconControls", refresh = function(menu, controls)
+        controls.questIcon:Refresh(Config.showQuestIcons)
+        menu:ShowSliderValue(controls.questIconSize, Config.questIconSize, 16)
     end},
 }
 
@@ -131,12 +119,13 @@ function Menu:RefreshSharedPlateControls()
     end
 end
 
+local RELOAD_PROMPT_HEIGHT = 48
+
 -- A changed mode applies after a reload, which is blocked in combat.
 function Menu:RefreshMode()
-    local picked = self.core.database.nameplateMode
-    self:ShowChoice(self.controls.mode, Shared.NAMEPLATE_MODES, picked)
-    local pending = picked ~= Config.nameplateMode
+    local pending = self.core.database.nameplateMode ~= Config.nameplateMode
     local fighting = InCombatLockdown and InCombatLockdown()
+    self.frame:SetHeight(self.pageHeight + (pending and RELOAD_PROMPT_HEIGHT or 0))
     self.reloadMessage:SetShown(pending)
     self.reloadButton:SetShown(pending)
     self.reloadButton:SetEnabled(not fighting)

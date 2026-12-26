@@ -11,6 +11,7 @@ local function menu()
 end
 
 function ColorMenu:Refresh()
+    if menu().modern then return menu().modern:Refresh() end
     if namespace.Preview then namespace.Preview:Refresh() end
     if not self.frame then return end
     local castPage = self.showCast == true
@@ -55,18 +56,26 @@ function ColorMenu:ClosePicker()
     menu():CloseColorPicker(self)
 end
 
--- Text colors show on a preview plate of the fitting kind.
-local PREVIEW_KIND = {friendlyNpcName = "friendly", neutralNpcName = "neutralNpc", npcTitle = "friendly"}
+-- Text colors show on a preview plate of the fitting kind, the friendly color on one with a bar.
+local PREVIEW_KIND = {friendly = "friendlyBar", friendlyNpcName = "friendly", neutralNpcName = "neutralNpc",
+    npcTitle = "friendly"}
+
+-- What the preview shows for a color, as for ModernMenu:ShowOnPreview.
+function ColorMenu:Sample(key)
+    if namespace.ColorSettings:HasOpacity(key) then return {cast = key ~= "castBackground" and key or nil} end
+    return {color = PREVIEW_KIND[key] or key}
+end
 
 -- Colors with opacity are cast colors; the preview shows a cast in that color.
 local function previewColor(key, hasOpacity)
     local preview = namespace.Preview
     if not preview then return end
+    local sample = ColorMenu:Sample(key)
     if hasOpacity then
-        preview.castColorKey = key ~= "castBackground" and key or nil
+        preview.castColorKey = sample.cast
         preview:Refresh()
     else
-        preview:SetColorCategory(PREVIEW_KIND[key] or key)
+        preview:SetColorCategory(sample.color)
     end
 end
 

@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.1.3
+
+### Added
+
+- **Modern is the new default design for the settings window.** Open `/platecanvas` to see the dark background, gold accents and tabs on the left. The design changes the settings window without changing how your nameplates look in game.
+- **Redesigned settings** let you search across tabs, read short descriptions and see a live preview in the same window. Hover over a setting to see a matching sample unit. Use **Unit Types** to customize one kind of nameplate.
+- **Off-tank color** gives enemies held by another tank a separate health bar color while you tank. This is on by default and includes pets in five-player groups.
+- **Tank detection**: Shamans with Rockbiter Weapon now count as tanks on Forever. Turn off **Detect tank role automatically** to choose your role yourself.
+- **Enemy target name** shows who each enemy is attacking. Choose from three styles and adjust the size and position. In **Standard**, **Move down while the enemy casts** moves the name down while the cast bar is visible. **Highlight enemies that target me** adds a dashed frame and is off by default.
+- Rogues and Druids in Cat Form can show **Combo points** on their target's nameplate.
+- **Low health warning**: enemies below a health threshold change their bar color.
+- **Raid marker color**: marked enemies take the color of their raid marker.
+- **Totem icons** and **Class icons** help identify totems and players. **Friends and guild** marks friends and guild members with a dot, a name color or both.
+- **Quest progress** can replace the **!** quest marker with a count such as 3/8 when available. You can keep the count visible in combat.
+- **Show quest icons** under **Icons & Markers** adds icons above nameplates for quest objectives, quest givers and turn-ins. It uses Questie objective icons when available and Blizzard icons otherwise. This option is off by default. The separate **Show quest marker** option stays on by default.
+- **Easier Target fading**: sets how visible the other nameplates stay.
+- On supported clients, open **Profiles** and choose **Export Current Setup** to share your settings as text. **Import as New** saves a separate profile. Choose **Load** to apply it.
+
+### Changed
+
+- Existing profiles that used the default **Classic** window now open in **Modern**. To switch back, choose **Classic** under **General** > **Design**. Changing designs reloads the UI. You can now choose a design when using Blizzard nameplates too.
+- **Classic** has a shorter main page with four new panels for custom nameplates. Look for **Target & Focus**, **Threat & Tank**, **Casts & Auras** and **Names & Markers**.
+- **Show quest icons** replaces the Questie loot icon option and starts with new size and position defaults. If icons appear twice, turn off Questie's own nameplate icons.
+- Updated the **Standard** profile, used by new installations and **Reset to Standard**. It now shows debuffs on enemy NPCs, enemy target names, a white target outline and larger quest markers with thicker outlines, and uses Blizzard's threat percentages.
+- In **Standard**, **Easier Target** is set to **Enemy NPCs + Neutral**. **Easy Totem Target**, **Show NPC nameplates above players** and **Debuffs in front of enemy name and level** are on, and the dark focus overlay is off.
+
+### Removed
+
+- Removed the **Round & Soft** and **Flat & Dark** designs. Profiles that used them now open in **Modern**.
+
+### Fixed
+
+- **Hide furniture names** now recognizes more chairs and benches across languages and checks known object IDs on Forever.
+- The reload prompt no longer covers buttons after switching from Blizzard nameplates to custom ones.
+- The preview now reflects more settings, including interrupts, important casts, dispels, focus, threat colors, Easier Target opacity, totems and name options.
+- Enemy target names, aura positions and timers, and faction badges now match the in-game display more closely. The preview no longer gets stuck on the last color you edited.
+
 ## 1.1.2
 
 ### Fixed

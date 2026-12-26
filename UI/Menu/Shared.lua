@@ -51,7 +51,7 @@ Shared.TEXT_CATEGORIES = {
     {key = "buffs", label = "Buffs"},
     {key = "debuffs", label = "Debuffs"},
     {key = "questMarker", label = "Quest Marker"},
-    {key = "questieIcon", label = "Questie Loot Icon"},
+    {key = "questIcon", label = "Quest Icon"},
     {key = "threatPercent", label = "Threat percent"},
 }
 

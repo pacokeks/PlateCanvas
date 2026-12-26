@@ -7,6 +7,8 @@ for _, entry in ipairs(PlateTypes.types) do
     if entry[1] ~= "critter" then TYPE_OPTIONS[#TYPE_OPTIONS + 1] = entry end
 end
 
+Editor.typeOptions = TYPE_OPTIONS
+
 local function dropdown(parent, width, x, y, options, get, select)
     local Menu = namespace.Menu
     local function isSelected(key) return get() == key end
@@ -56,28 +58,11 @@ function Editor:GetColor(field, category)
         Config.colors.background or Config.colors[namespace.Preview.colorCategory] or Config.colors.safe
 end
 
-function Editor:Refresh()
-    self.refreshing = true
-    local shared = self.type == "all"
-    self.typeDropdown:Refresh()
-    for _, button in ipairs(self.sharedButtons) do button:SetShown(shared) end
-    for _, button in ipairs(self.typeButtons) do button:SetShown(not shared) end
-    for key, group in pairs(self.sharedGroups) do group:SetShown(shared and self.sharedTab == key) end
-    for key, group in pairs(self.groups) do group:SetShown(not shared and self.tab == key) end
-    self.resetType:SetShown(not shared)
-    self.resetType:ClearAllPoints()
-    self.resetType:SetPoint("TOPLEFT", self.panel, "TOPLEFT", 22, self.tab == "text" and -606 or -564)
-    self.panel:SetHeight(shared and (self.sharedTab == "colors" and 710 or
-        self.sharedTab == "fonts" and 655 or 610) or (self.tab == "text" and 650 or 612))
-    if shared then
-        self.sharedNameAlignment:Refresh()
-        self.refreshing = false
-        return
-    end
+-- What the selected type and text look like: their own values where set, the shared ones
+-- otherwise. Read by both window layouts.
+function Editor:State()
     local style = PlateTypes.styles[self.type]
     local text = style.text[self.text]
-    local standard = namespace.Profiles.Standard.plateTypes[self.type] or {}
-    local standardText = standard.text and standard.text[self.text] or {}
     local npc = PlateTypes:IsNpc(self.type)
     local sample = {plateType = self.type, friendlyNpc = npc,
         neutralNpc = self.type == "neutralNpc",
@@ -109,18 +94,141 @@ function Editor:Refresh()
         x = x, y = y, size = size, outline = outline,
         nameOnlySize = text.size or namespace.GetFriendlyNpcOption(sample.neutralNpc and "neutralNameSize" or "nameOnlySize"),
         nameOnlyOutline = text.outline or namespace.GetFriendlyNpcOption("nameOutline")}
+    local showBar = PlateTypes:ShowsHealthBar(sample)
+    local visibility = {showBar = showBar, showCast = PlateTypes:ShowsCastBar(sample, showBar),
+        showBuffs = PlateTypes:ShowsAura(sample, "showBuffs", showBar),
+        showDebuffs = PlateTypes:ShowsAura(sample, "showDebuffs", showBar)}
+    local visible = self.text ~= "level" and self.text ~= "health" and self.text ~= "healthPercent"
+        or namespace.TextSettings:IsShown(self.text)
+    return {style = style, text = text, npc = npc, friendlyPlayer = sample.friendlyPlayer, defaults = defaults,
+        visibility = visibility,
+        levelShown = PlateTypes:IsTextShown(sample, "level", namespace.TextSettings:IsShown("level")),
+        guildShown = PlateTypes:IsTextShown(sample, "title", namespace.plateDefaults.friendlyplayer.showGuild),
+        textShown = text.visible == nil and visible or text.visible == true}
+end
+
+-- A slider's value and what the Standard profile has there.
+function Editor:SliderValue(state, setting, isText)
+    local standard = namespace.Profiles.Standard.plateTypes[self.type] or {}
+    if isText then standard = standard.text and standard.text[self.text] or {} end
+    local key = setting.key
+    local value = (isText and state.text or state.style)[key]
+    -- Friendly names have a size of their own beside a health bar.
+    if isText and key == "size" and state.npc and self.text == "name" then
+        value = state.text.barNameSize or state.text.size
+    end
+    local fallback = state.defaults[key]
+    return value or fallback or 0, standard[key] or fallback or 0
+end
+
+function Editor:SetSlider(setting, value, isText)
+    local field = setting.key
+    if isText and self.text == "name" and PlateTypes:IsNpc(self.type) and field == "size" then field = "barNameSize" end
+    self:Apply(field, value, isText and self.text or nil)
+end
+
+-- Friendly plates are switched on in WoW itself ----------------------------------------------
+
+local FRIENDLY_PLAYERS = "nameplateShowFriendlyPlayers"
+
+local function getCVar(key)
+    local get = C_CVar and C_CVar.GetCVar or GetCVar
+    return get and get(key)
+end
+
+local function inCombat()
+    if not (InCombatLockdown and InCombatLockdown()) then return false end
+    print("PlateCanvas: leave combat to change WoW's nameplate visibility.")
+    return true
+end
+
+-- nil on clients without the setting.
+function Editor:FriendlyPlayersShown()
+    local value = getCVar(FRIENDLY_PLAYERS)
+    if value ~= nil then return value == "1" end
+end
+
+function Editor:SetFriendlyPlayersShown(shown)
+    if not inCombat() then
+        local set = C_CVar and C_CVar.SetCVar or SetCVar
+        local value = shown and "1" or "0"
+        local ok, result = pcall(set, FRIENDLY_PLAYERS, value)
+        if not ok or result == false or getCVar(FRIENDLY_PLAYERS) ~= value then
+            print("PlateCanvas: WoW did not change friendly player nameplate visibility.")
+        end
+    end
+    self:Refresh()
+end
+
+function Editor:EnableFriendlyNpcs()
+    if inCombat() then return end
+    local get = C_CVar and C_CVar.GetCVar or GetCVar
+    local set = C_CVar and C_CVar.SetCVar or SetCVar
+    local settings = {"nameplateShowFriendlyNpcs"}
+    if self:FriendlyPlayersShown() == nil then table.insert(settings, 1, "nameplateShowFriends") end
+    for _, key in ipairs(settings) do
+        if not get or get(key) ~= nil then
+            local ok, result = pcall(set, key, "1")
+            if not ok or result == false or get and get(key) ~= "1" then
+                print("PlateCanvas: WoW did not enable " .. key .. ".")
+            end
+        end
+    end
+    namespace.Runtime:TrackVisiblePlates()
+end
+
+function Editor:ResetText()
+    local standard = namespace.Profiles:CopyStandard().plateTypes[self.type]
+    PlateTypes.styles[self.type].text[self.text] = standard and standard.text and standard.text[self.text] or {}
+    namespace.Runtime:RefreshPlateType(self.type)
+    self:Refresh()
+    namespace.Preview:Refresh()
+end
+
+function Editor:ResetType()
+    local style = namespace.Profiles:CopyStandard().plateTypes[self.type] or {}
+    style.text = style.text or {}
+    for _, entry in ipairs(PlateTypes.text) do
+        style.text[entry[1]] = style.text[entry[1]] or {}
+    end
+    PlateTypes.styles[self.type] = style
+    namespace.Runtime:RefreshPlateType(self.type, true)
+    self:Refresh()
+    namespace.Preview:Refresh()
+end
+
+function Editor:Refresh()
+    if namespace.Menu.modern then return namespace.Menu.modern:Refresh() end
+    self.refreshing = true
+    local shared = self.type == "all"
+    self.typeDropdown:Refresh()
+    for _, button in ipairs(self.sharedButtons) do button:SetShown(shared) end
+    for _, button in ipairs(self.typeButtons) do button:SetShown(not shared) end
+    for key, group in pairs(self.sharedGroups) do group:SetShown(shared and self.sharedTab == key) end
+    for key, group in pairs(self.groups) do group:SetShown(not shared and self.tab == key) end
+    self.resetType:SetShown(not shared)
+    self.resetType:ClearAllPoints()
+    self.resetType:SetPoint("TOPLEFT", self.panel, "TOPLEFT", 22, self.tab == "text" and -606 or -564)
+    self.panel:SetHeight(shared and (self.sharedTab == "colors" and 710 or
+        self.sharedTab == "fonts" and 655 or 610) or (self.tab == "text" and 650 or 612))
+    if shared then
+        self.sharedNameAlignment:Refresh()
+        self.refreshing = false
+        return
+    end
+    local state = self:State()
+    local npc = state.npc
     self.npcStyle:SetShown(npc)
     self.npcStyle.label:SetShown(npc)
     self.npcStyle:Refresh(PlateTypes:IsEnabled(self.type))
     self.enableNpc:SetShown(npc)
-    self.guildVisibility:SetShown(sample.friendlyPlayer)
-    self.guildVisibility.label:SetShown(sample.friendlyPlayer)
-    self.guildVisibility:Refresh(PlateTypes:IsTextShown(sample, "title", namespace.plateDefaults.friendlyplayer.showGuild))
+    self.guildVisibility:SetShown(state.friendlyPlayer)
+    self.guildVisibility.label:SetShown(state.friendlyPlayer)
+    self.guildVisibility:Refresh(state.guildShown)
     if self.playerVisibility then
         self.playerVisibility:SetShown(self.type == "friendlyPlayer")
         self.playerVisibility.label:SetShown(self.type == "friendlyPlayer")
-        local get = C_CVar and C_CVar.GetCVar or GetCVar
-        self.playerVisibility:Refresh(get and get("nameplateShowFriendlyPlayers") == "1")
+        self.playerVisibility:Refresh(self:FriendlyPlayersShown())
     end
     self.textDropdown:Refresh()
     self.fontDropdown:Refresh()
@@ -129,30 +237,16 @@ function Editor:Refresh()
     self.nameAlignment:Refresh()
     for _, control in ipairs(self.sliders) do
         if control.holder then control.holder:SetShown(npc and self.text == "name") end
-        local values = control.text and text or style
-        local setting = control.setting
-        local fallback = defaults[setting.key]
-        local value = values[setting.key]
-        local default = (control.text and standardText or standard)[setting.key]
-        if control.text and setting.key == "size" then
-            local npcName = npc and self.text == "name"
-            if npcName then
-                value = text.barNameSize or text.size
-            end
-            control.slider.label:SetText(npcName and "Name size with health bar" or setting.label)
+        local value, default = self:SliderValue(state, control.setting, control.text)
+        if control.text and control.setting.key == "size" then
+            control.slider.label:SetText(npc and self.text == "name" and "Name size with health bar" or control.setting.label)
         end
-        control.slider:SetValue(value or fallback or 0)
-        control.slider.valueText:SetText(namespace.Menu:FormatDefaultValue(value or fallback or 0, default or fallback or 0))
+        control.slider:SetValue(value)
+        control.slider.valueText:SetText(namespace.Menu:FormatDefaultValue(value, default))
     end
-    local showBar = PlateTypes:ShowsHealthBar(sample)
-    local visibility = {showBar = showBar, showCast = PlateTypes:ShowsCastBar(sample, showBar),
-        showBuffs = PlateTypes:ShowsAura(sample, "showBuffs", showBar),
-        showDebuffs = PlateTypes:ShowsAura(sample, "showDebuffs", showBar)}
-    for _, control in ipairs(self.visibility) do control.checkbox:Refresh(visibility[control.key]) end
-    self.levelVisibility:Refresh(PlateTypes:IsTextShown(sample, "level", namespace.TextSettings:IsShown("level")))
-    local visible = self.text ~= "level" and self.text ~= "health" and self.text ~= "healthPercent"
-        or namespace.TextSettings:IsShown(self.text)
-    self.textVisible:Refresh(text.visible == nil and visible or text.visible == true)
+    for _, control in ipairs(self.visibility) do control.checkbox:Refresh(state.visibility[control.key]) end
+    self.levelVisibility:Refresh(state.levelShown)
+    self.textVisible:Refresh(state.textShown)
     self.refreshing = false
 end
 
@@ -219,13 +313,7 @@ function Editor:Create(menu)
         local isText = group[2] == self.groups.text
         for index, setting in ipairs(group[1]) do
             local slider = menu:CreateSlider(group[2], setting, group[3] - (index - 1) * 40, function(value)
-                if not self.refreshing then
-                    local field = setting.key
-                    if isText and self.text == "name" and PlateTypes:IsNpc(self.type) and field == "size" then
-                        field = "barNameSize"
-                    end
-                    self:Apply(field, value, isText and self.text or nil)
-                end
+                if not self.refreshing then self:SetSlider(setting, value, isText) end
             end)
             self.sliders[#self.sliders + 1] = {slider = slider, setting = setting, text = isText}
         end
@@ -243,42 +331,11 @@ function Editor:Create(menu)
         function(control) self:Apply("visible", control:GetChecked() == true, "level") end)
     self.guildVisibility = menu:CreateCheckbox(self.groups.bars, "Guild name", 22, -500,
         function(control) self:Apply("visible", control:GetChecked() == true, "title") end)
-    local get = C_CVar and C_CVar.GetCVar or GetCVar
-    local supportsPlayerToggle = get and get("nameplateShowFriendlyPlayers") ~= nil
-    self.enableNpc = menu:CreateButton(self.groups.bars, "Enable friendly NPC plates in WoW", 22, -500, 336, function()
-        if InCombatLockdown and InCombatLockdown() then
-            print("PlateCanvas: leave combat to change WoW's nameplate visibility.")
-            return
-        end
-        local set = C_CVar and C_CVar.SetCVar or SetCVar
-        local settings = {"nameplateShowFriendlyNpcs"}
-        if not supportsPlayerToggle then
-            table.insert(settings, 1, "nameplateShowFriends")
-        end
-        for _, key in ipairs(settings) do
-            if not get or get(key) ~= nil then
-                local ok, result = pcall(set, key, "1")
-                if not ok or result == false or get and get(key) ~= "1" then
-                    print("PlateCanvas: WoW did not enable " .. key .. ".")
-                end
-            end
-        end
-        namespace.Runtime:TrackVisiblePlates()
-    end)
-    if supportsPlayerToggle then
-        self.playerVisibility = menu:CreateCheckbox(self.groups.bars, "Show friendly player plates", 22, -464, function(control)
-            if InCombatLockdown and InCombatLockdown() then
-                print("PlateCanvas: leave combat to change WoW's nameplate visibility.")
-            else
-                local set = C_CVar and C_CVar.SetCVar or SetCVar
-                local value = control:GetChecked() and "1" or "0"
-                local ok, result = pcall(set, "nameplateShowFriendlyPlayers", value)
-                if not ok or result == false or get("nameplateShowFriendlyPlayers") ~= value then
-                    print("PlateCanvas: WoW did not change friendly player nameplate visibility.")
-                end
-            end
-            self:Refresh()
-        end)
+    self.enableNpc = menu:CreateButton(self.groups.bars, "Enable friendly NPC plates in WoW", 22, -500, 336,
+        function() self:EnableFriendlyNpcs() end)
+    if self:FriendlyPlayersShown() ~= nil then
+        self.playerVisibility = menu:CreateCheckbox(self.groups.bars, "Show friendly player plates", 22, -464,
+            function(control) self:SetFriendlyPlayersShown(control:GetChecked() == true) end)
     end
     self.textDropdown = dropdown(self.groups.text, 336, 22, -137, function() return PlateTypes.text end,
         function() return self.text end, function(key) self.text = key; self:Refresh() end)
@@ -303,13 +360,7 @@ function Editor:Create(menu)
             return style and style.text.name.alignment or "default"
         end,
         function(key) self:Apply("alignment", key ~= "default" and key or nil, "name") end)
-    menu:CreateButton(self.groups.text, "Reset This Text", 22, -421, 336, function()
-        local standard = namespace.Profiles:CopyStandard().plateTypes[self.type]
-        PlateTypes.styles[self.type].text[self.text] = standard and standard.text and standard.text[self.text] or {}
-        namespace.Runtime:RefreshPlateType(self.type)
-        self:Refresh()
-        namespace.Preview:Refresh()
-    end)
+    menu:CreateButton(self.groups.text, "Reset This Text", 22, -421, 336, function() self:ResetText() end)
     for index, entry in ipairs(PlateTypes.colors) do
         local key = entry[1]
         menu:CreateButton(self.groups.colors, entry[2], 22, -144 - (index - 1) * 36, 336,
@@ -320,17 +371,7 @@ function Editor:Create(menu)
         menu:CreateButton(self.groups.cast, entry[2], 22 + (index - 1) * 114, -514, 108,
             function() self:PickColor(key) end)
     end
-    self.resetType = menu:CreateButton(panel, "Reset This Plate Type", 22, -564, 336, function()
-        local style = namespace.Profiles:CopyStandard().plateTypes[self.type] or {}
-        style.text = style.text or {}
-        for _, entry in ipairs(PlateTypes.text) do
-            style.text[entry[1]] = style.text[entry[1]] or {}
-        end
-        PlateTypes.styles[self.type] = style
-        namespace.Runtime:RefreshPlateType(self.type, true)
-        self:Refresh()
-        namespace.Preview:Refresh()
-    end)
+    self.resetType = menu:CreateButton(panel, "Reset This Plate Type", 22, -564, 336, function() self:ResetType() end)
     return panel
 end
 

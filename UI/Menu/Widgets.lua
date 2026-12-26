@@ -1,8 +1,8 @@
 local _, namespace = ...
 
 -- The building blocks of every settings page: texts, section headings, buttons,
--- checkboxes, sliders with a typed-in value, slide-out panels, and BuildLayout, which
--- creates a page from a list of such entries.
+-- checkboxes, sliders with a typed-in value, slide-out panels, and Stack, which
+-- builds a page from a list of rows.
 
 local Menu = namespace.Menu
 local Shared = namespace.MenuShared
@@ -48,6 +48,7 @@ function Menu:CreateSection(parent, text, y)
 end
 
 function Menu:CreateButton(parent, text, x, y, width, onClick)
+    if self.modern then return pin(namespace.ModernRows.Button(parent, text, width, 26, onClick), parent, x, y) end
     local button = pin(CreateFrame("Button", nil, parent, "UIPanelButtonTemplate"), parent, x, y)
     button:SetSize(width, 28)
     button:SetText(text)
@@ -119,7 +120,13 @@ function Menu:CreateDialog(name, parent, height)
     return dialog
 end
 
-function Menu:CreatePanel(name, title, onShow, onHide)
+-- host: a frame of the tabbed window that takes the place of the slide-out panel.
+function Menu:CreatePanel(name, title, onShow, onHide, host)
+    if host then
+        host:SetScript("OnShow", onShow)
+        host:SetScript("OnHide", onHide)
+        return host
+    end
     local panel = self:CreateDialog(name, self.frame, 400)
     self:CreateText(panel, title, 22, -24, nil, COLORS.gold)
     panel.CloseButton = self:CreateButton(panel, "X", 342, -8, 24, function() panel:Hide() end)
@@ -259,6 +266,10 @@ function Menu:GetColorPicker()
     return ColorPickerFrame
 end
 
+function Menu:IsPickingColor()
+    return openEdit ~= nil and ColorPickerFrame ~= nil and ColorPickerFrame:IsShown()
+end
+
 function Menu:CloseColorPicker(owner)
     if not openEdit or openEdit.owner ~= owner then return end
     local picker = ColorPickerFrame
@@ -311,32 +322,64 @@ end
 
 -- Page layouts -------------------------------------------------------------------------------
 
--- Builds a page from entries in creation order:
---   {"text", label, x, y[, template, color]}
---   {"switch", controlName, label, x, y, configKey[, combatHint]}  checkbox for a Config switch
---   {"slider", controlName, setting, y, onChange}
---   {"button", label, x, y, width, onClick[, controlName]}
---   {"call", function(menu, parent)}
--- Switches are collected in self.switches for Refresh.
-function Menu:BuildLayout(parent, entries)
-    for _, entry in ipairs(entries) do
-        local kind = entry[1]
-        if kind == "text" then
-            self:CreateText(parent, entry[2], entry[3], entry[4], entry[5], entry[6])
-        elseif kind == "switch" then
-            local key, hint = entry[6], entry[7]
-            local box = self:CreateCheckbox(parent, entry[3], entry[4], entry[5], function()
-                if hint then self.core:ToggleCombatHint(key) else self.core:Toggle(key) end
-            end)
-            if entry[2] then self.controls[entry[2]] = box end
-            self.switches[#self.switches + 1] = {control = box, key = key}
-        elseif kind == "slider" then
-            self.controls[entry[2]] = self:CreateSlider(parent, entry[3], entry[4], entry[5])
-        elseif kind == "button" then
-            local button = self:CreateButton(parent, entry[2], entry[3], entry[4], entry[5], entry[6])
-            if entry[7] then self.controls[entry[7]] = button end
-        elseif kind == "call" then
-            entry[2](self, parent)
-        end
-    end
+-- Stacks rows below each other from y and returns where the next one would go. Rows:
+--   {"section", title}
+--   {"note", text}
+--   {"toggle", label, get, set}
+--   {"choice", label, legacyName, choices, isSelected, select}
+--   {"slider", controlName, setting, onChange}
+--   {"buttons", {label, onClick}[, {label, onClick}]}  one full width or two side by side
+--   {"feature", key}  the controls of an Extras feature
+-- Toggles and choices are collected in self.switches and self.choices for Refresh.
+local STACK = {}
+
+function STACK.section(menu, parent, row, y)
+    menu:CreateSection(parent, row[2], y - 10)
+    return y - 36
+end
+
+function STACK.note(menu, parent, row, y)
+    local note = menu:CreateText(parent, row[2], 22, y - 2, "GameFontHighlightSmall", COLORS.muted)
+    note:SetWidth(336)
+    note:SetJustifyH("LEFT")
+    return y - 22
+end
+
+function STACK.toggle(menu, parent, row, y)
+    local get, set = row[3], row[4]
+    local box = menu:CreateCheckbox(parent, row[2], 22, y, function(control)
+        set(not not control:GetChecked())
+        control:Refresh(get())
+    end)
+    menu.switches[#menu.switches + 1] = {control = box, get = get}
+    return y - 28
+end
+
+function STACK.choice(menu, parent, row, y)
+    local choices, isSelected = row[4], row[5]
+    menu:CreateText(parent, row[2], 22, y - 8)
+    local dropdown = menu:CreateChoiceDropdown(parent, row[3], choices, isSelected, row[6], {-22, y, -6, y + 4, 164})
+    menu.choices[#menu.choices + 1] = {control = dropdown, choices = choices, isSelected = isSelected}
+    return y - 34
+end
+
+function STACK.slider(menu, parent, row, y)
+    menu.controls[row[2]] = menu:CreateSlider(parent, row[3], y - 4, row[4])
+    return y - 46
+end
+
+function STACK.buttons(menu, parent, row, y)
+    local first, second = row[2], row[3]
+    menu:CreateButton(parent, first[1], 22, y, second and 164 or 336, first[2])
+    if second then menu:CreateButton(parent, second[1], 194, y, 164, second[2]) end
+    return y - 34
+end
+
+function STACK.feature(menu, parent, row, y)
+    return namespace.ExtrasMenu:AddFeature(menu, parent, row[2], y)
+end
+
+function Menu:Stack(parent, rows, y)
+    for _, row in ipairs(rows) do y = STACK[row[1]](self, parent, row, y) end
+    return y
 end

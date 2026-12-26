@@ -131,6 +131,8 @@ local function attachView(self, unit, basePlate, guid, kind)
     self:UpdateAuras(unit)
     self:UpdateHoverIndicators()
     self:UpdateLevelLabel(unit, view)
+    self:UpdateExtras(unit, view)
+    self:UpdateComboPoints()
     view:Show()
     if Config.hideBlizzardFrame then self:SetBlizzardFrameHidden(view, true) end
     self:RefreshUpdateDriver()
@@ -238,6 +240,11 @@ function Runtime:AddPlate(unit)
     end
     if view then
         if friendlyPlayer and not view.npcTitleText then self:SetNpcTitle(view, FriendlyNames:Guild(unit)) end
+        -- A GameObject GUID can become readable without another UNIT_NAME_UPDATE.
+        if Config.hideFurnitureNames and not view.plateGUID and type(guid) == "string" and guid:match("^GameObject%-") then
+            view.identity = self:BuildPlateIdentity(unit)
+            self:ApplyPlateName(view)
+        end
         view.plateGUID = guid or view.plateGUID
         if Config.hideBlizzardFrame and DisplayText:SafeValue(unitFrame:GetAlpha(), 0) ~= 0 then
             self:SetBlizzardFrameHidden(view, true)

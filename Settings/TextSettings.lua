@@ -1,6 +1,6 @@
 local _, namespace = ...
 
--- Per-category text offsets, hidden texts and the quest marker, Questie icon and
+-- Per-category text offsets, hidden texts and the quest marker, quest icon and
 -- threat text styles.
 
 local Config = namespace.Config
@@ -12,14 +12,14 @@ namespace.TextSettings = TextSettings
 local CATEGORIES = {
     name = true, level = true, health = true, healthPercent = true, cast = true,
     castTime = "cast", castTarget = "cast", npcName = "name", npcTitle = "name",
-    buffs = true, debuffs = true, questMarker = true, questieIcon = true, threatPercent = true,
+    buffs = true, debuffs = true, questMarker = true, questIcon = true, threatPercent = true,
 }
 -- Texts the menu can hide.
 local HIDEABLE = {level = true, health = true, healthPercent = true, questMarker = true, threatPercent = true}
 local OFFSET_LIMIT = 50
 
 TextSettings.questMarkerSize = {label = "Size (%)", min = 50, max = 200, step = 1}
-TextSettings.questieIconSize = {label = "Size", min = 8, max = 32, step = 1}
+TextSettings.questIconSize = {label = "Size", min = 8, max = 32, step = 1}
 TextSettings.threatTextSize = {label = "Size", min = 6, max = 30, step = 1}
 TextSettings.threatTextOutline = {label = "Outline (none / normal / thick)", min = 0, max = 2, step = 1}
 
@@ -34,7 +34,7 @@ end
 function TextSettings:Initialize(database)
     self.database = database
     self:SetQuestMarkerStyle(database.questMarkerSize, database.questMarkerThick)
-    self:SetQuestieIconSize(database.questieIconSize)
+    self:SetQuestIconSize(database.questIconSize)
     self:SetThreatTextStyle(database.threatTextSize, database.threatTextOutline, database.threatTextColored)
 
     local hidden = type(database.hiddenText) == "table" and database.hiddenText or {}
@@ -55,9 +55,9 @@ function TextSettings:Initialize(database)
     end
 end
 
-function TextSettings:SetQuestieIconSize(size)
-    Config.questieIconSize = Schema.SliderValue(size, self.questieIconSize, 12)
-    self.database.questieIconSize = Config.questieIconSize
+function TextSettings:SetQuestIconSize(size)
+    Config.questIconSize = Schema.SliderValue(size, self.questIconSize, 16)
+    self.database.questIconSize = Config.questIconSize
 end
 
 function TextSettings:SetQuestMarkerStyle(size, thick)

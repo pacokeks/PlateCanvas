@@ -114,6 +114,12 @@ function UnitStyle:HealthColorKey(unit)
     return firstAnswer(HEALTH_COLOR_RULES, unit) or unit.threat
 end
 
+-- Bar colors by raid marker index: star, circle, diamond, triangle, moon, square, cross, skull.
+UnitStyle.markerColors = {
+    {1, 0.9, 0.25, 1}, {1, 0.55, 0.1, 1}, {0.75, 0.3, 0.95, 1}, {0.2, 0.85, 0.25, 1},
+    {0.65, 0.8, 0.95, 1}, {0.15, 0.5, 1, 1}, {0.95, 0.2, 0.15, 1}, {0.95, 0.95, 0.9, 1},
+}
+
 -- Emphasis --------------------------------------------------------------------------
 
 -- The target and interruptible casts grow by a tenth; plates that do nothing fade.
@@ -132,12 +138,13 @@ function UnitStyle:AppliesEmphasis(mode, canAttack, isPlayer, category, reaction
     return type(reaction) == "number" and (reaction < 4 or (reaction == 4 and mode == "neutral"))
 end
 
-function UnitStyle:Emphasis(isTarget, isCasting, notInterruptible, scale, easyTotem)
+-- faded: the opacity of the plates that are neither.
+function UnitStyle:Emphasis(isTarget, isCasting, notInterruptible, scale, easyTotem, faded)
     if easyTotem then return scale * 1.2, 1 end
     if isTarget or (isCasting and notInterruptible == false) then
         return scale * 1.1, 1
     end
-    return scale, isCasting and 1 or 0.65
+    return scale, isCasting and 1 or faded
 end
 
 return UnitStyle

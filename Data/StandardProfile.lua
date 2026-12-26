@@ -4,10 +4,10 @@ local Profiles = {
     Standard = {
         nameplateMode = "custom",
         targetStyle = "arrows",
-        whiteTargetOutline = false, targetHighlightEnabled = true,
+        whiteTargetOutline = true, targetHighlightEnabled = true,
         targetHighlightPercent = 25,
         platerDoubleArrows = false,
-        darkFocusEnabled = true,
+        darkFocusEnabled = false,
         focusBorderEnabled = true,
         targetArrowSpacing = -10,
         classificationMarkerStyle = "icons",
@@ -17,9 +17,14 @@ local Profiles = {
         showBuffs = false,
         showDebuffs = false,
         highlightImportantCasts = true,
-        emphasisMode = "off",
-        npcAbovePlayers = false,
-        easyTotemTarget = false,
+        emphasisMode = "neutral",
+        npcAbovePlayers = true,
+        debuffsAboveName = true,
+        blizzardThreatPercent = true,
+        threatTextColored = true,
+        questMarkerSize = 108,
+        questMarkerThick = true,
+        easyTotemTarget = true,
         showFactionBadge = false,
         healthCornerRadius = 0,
         nameWidth = 0,
@@ -31,10 +36,12 @@ local Profiles = {
             cast = {y = 0.3},
             castTime = {y = 0.3},
             castTarget = {y = 0.3},
+            questMarker = {x = -3.4},
         },
+        extras = {targetName = {enabled = true, design = "corner", size = 10, x = 3, y = -5, belowCast = true}},
         plateTypes = {
-            boss = {offset = -7, castY = 2},
-            caster = {offset = -7, castY = 2},
+            boss = {offset = -7, castY = 2, showDebuffs = true, text = {castTarget = {x = 2.4}}},
+            caster = {offset = -7, castY = 2, showDebuffs = true, text = {castTarget = {x = 2.4}}},
             critter = {
                 enabled = true, showBar = false, showCast = false, showDebuffs = false,
                 text = {
@@ -42,26 +49,30 @@ local Profiles = {
                     level = {visible = false},
                 },
             },
-            elite = {offset = -7, castY = 2},
-            enemyNpc = {offset = -7, castY = 2, buffSize = 4, text = {name = {alignment = "top", x = 0}}},
-            enemyPlayer = {offset = -7, castY = 2, buffSize = 4},
+            elite = {offset = -7, castY = 2, showDebuffs = true, text = {castTarget = {x = 2.4}}},
+            enemyNpc = {
+                offset = -7, castY = 2, buffSize = 4, showDebuffs = true,
+                text = {name = {alignment = "top", x = 0}, castTarget = {x = 2.4}},
+            },
+            enemyPlayer = {offset = -7, castY = 2, buffSize = 4, text = {castTarget = {x = 2.4}}},
             friendlyNpc = {
                 offset = -9, castY = 2, enabled = true, showBar = false,
-                text = {name = {y = -6, barNameSize = 15}, title = {y = -3}, level = {visible = false}},
+                text = {name = {y = -6, barNameSize = 15}, title = {y = -3}, level = {visible = false}, castTarget = {x = 2.4}},
             },
             friendlyPlayer = {
                 offset = -7, castY = 5.2, showBar = false, showBuffs = false,
                 buffSize = 3, debuffSize = 4,
-                text = {name = {size = 12.9}, title = {visible = true, size = 11.8, y = 4}, level = {visible = true, y = 0}},
+                text = {name = {size = 12.9}, title = {visible = true, size = 11.8, y = 4}, level = {visible = true, y = 0},
+                    castTarget = {x = 2.4}},
             },
             minion = {offset = -9, castY = 2},
-            neutralEnemy = {offset = -7, castY = 2, text = {name = {alignment = "top"}}},
+            neutralEnemy = {offset = -7, castY = 2, text = {name = {alignment = "top"}, castTarget = {x = 2.4}}},
             neutralNpc = {
                 offset = -7, castY = 2, enabled = true, showBar = false,
-                text = {name = {nameOnlySize = 12.5}, level = {y = 0}},
+                text = {name = {nameOnlySize = 12.5}, level = {y = 0}, castTarget = {x = 2.4}},
             },
-            rare = {offset = -7, castY = 2},
-            totem = {offset = -7},
+            rare = {offset = -7, castY = 2, showDebuffs = true, text = {castTarget = {x = 2.4}}},
+            totem = {offset = -7, text = {castTarget = {x = 2.4}}},
         },
     },
 }
@@ -185,7 +196,8 @@ function Profiles:CopyProfile(name)
     if self:Exists(name) then return copy(self.database.saved[name]) end
 end
 
-function Profiles:SaveNew(name, current)
+-- Stores settings under a new name. Returns the name, or false and the reason.
+local function store(self, name, settings)
     name = name:match("^%s*(.-)%s*$")
     if name == "" or #name > 40 or name:find("[%c|]") then
         return false, "Enter a name of up to 40 characters."
@@ -195,9 +207,42 @@ function Profiles:SaveNew(name, current)
             return false, "That name is already in use."
         end
     end
-    self.database.saved[name] = snapshot(current)
-    self.database.active = name
+    self.database.saved[name] = snapshot(settings)
+    return name
+end
+
+function Profiles:SaveNew(name, current)
+    local saved, message = store(self, name, current)
+    if not saved then return false, message end
+    self.database.active = saved
     return true
+end
+
+-- Sharing: a profile as text, "PC1:" and the packed settings.
+local SHARE_PREFIX = "PC1:"
+local SHARE_LIMIT = 200000
+local DAMAGED = "This is not a complete PlateCanvas profile text."
+
+function Profiles:CanShare()
+    return C_EncodingUtil ~= nil and C_EncodingUtil.SerializeCBOR ~= nil
+end
+
+function Profiles:Export(current)
+    local packed = C_EncodingUtil.CompressString(C_EncodingUtil.SerializeCBOR(snapshot(current)))
+    return SHARE_PREFIX .. C_EncodingUtil.EncodeBase64(packed)
+end
+
+-- Saves the text as a new profile without loading it. The settings themselves are checked
+-- like any saved ones when the profile is loaded.
+function Profiles:Import(text, name)
+    text = text:gsub("%s+", "")
+    if text:sub(1, #SHARE_PREFIX) ~= SHARE_PREFIX or #text > SHARE_LIMIT then return false, DAMAGED end
+    local ok, settings = pcall(function()
+        local packed = C_EncodingUtil.DecodeBase64(text:sub(#SHARE_PREFIX + 1))
+        return C_EncodingUtil.DeserializeCBOR(C_EncodingUtil.DecompressString(packed))
+    end)
+    if not ok or type(settings) ~= "table" or type(settings.nameplateMode) ~= "string" then return false, DAMAGED end
+    return store(self, name, settings)
 end
 
 function Profiles:SaveChanges(current)

@@ -97,7 +97,8 @@ function Runtime:UpdatePlateEmphasis(unit, view, isTarget)
     if isTarget == nil then isTarget = safe(UnitIsUnit(unit, "target"), false) end
     -- SetScale cannot take secret values from addon code.
     local protected = safe(view.castNotInterruptible, not view.markerInterruptible)
-    local scale, alpha = UnitStyle:Emphasis(isTarget, self.castingPlates[unit] ~= nil, protected, Config.scale, view.easyTotem)
+    local scale, alpha = UnitStyle:Emphasis(isTarget, self.castingPlates[unit] ~= nil, protected, Config.scale, view.easyTotem,
+        namespace.Extras.values.fading.opacity / 100)
     view:SetScale(scale)
     view:SetAlpha(alpha)
     view.emphasisApplied = true
@@ -140,6 +141,7 @@ function Runtime:UpdateSelectionIndicators(changedOnly, keepMarks)
     for unit, view in pairs(self.activePlates) do
         self:UpdateSelectionIndicator(unit, view, changedOnly, keepMarks)
     end
+    self:UpdateComboPoints()
     self:UpdateHoverIndicators()
 end
 

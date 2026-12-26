@@ -23,6 +23,7 @@ local EVENTS = {
     "PLAYER_SPECIALIZATION_CHANGED", "PLAYER_ROLES_ASSIGNED",
     "UPDATE_SHAPESHIFT_FORM", "UNIT_AURA",
     "TRAIT_CONFIG_UPDATED", "SPELLS_CHANGED", "GROUP_ROSTER_UPDATE",
+    "RAID_TARGET_UPDATE", "WEAPON_ENCHANT_CHANGED",
 }
 
 local function usable(frame)
@@ -126,6 +127,8 @@ local function roleChanged()
     BlizzardRuntime:ApplyColors()
 end
 
+BlizzardRuntime.ApplyExtras = roleChanged
+
 local HANDLERS = {
     NAME_PLATE_UNIT_ADDED = track,
     NAME_PLATE_UNIT_REMOVED = forget,
@@ -141,6 +144,10 @@ local HANDLERS = {
         local Runtime = namespace.Runtime
         local before = Runtime.playerRole
         if Runtime:RefreshPlayerRole(true) ~= before then BlizzardRuntime:ApplyColors() end
+    end,
+    WEAPON_ENCHANT_CHANGED = roleChanged,
+    RAID_TARGET_UPDATE = function()
+        if namespace.Extras.values.raidMarker.enabled then BlizzardRuntime:ApplyColors() end
     end,
     PLAYER_SPECIALIZATION_CHANGED = roleChanged, PLAYER_ROLES_ASSIGNED = roleChanged,
     UPDATE_SHAPESHIFT_FORM = roleChanged, TRAIT_CONFIG_UPDATED = roleChanged,
@@ -194,7 +201,7 @@ local function ignore() end
 for _, method in ipairs({
     "ApplyAuraSettings", "ApplyBuffSize", "ApplyDebuffSize", "ApplyFonts", "ApplyTextPositions",
     "RefreshClassificationMarkers", "RefreshFactionBadges", "RefreshImportantCasts",
-    "RefreshQuestieIcons", "UpdateCastTargets", "UpdateSelectionIndicators",
+    "RefreshQuestIcons", "UpdateCastTargets", "UpdateSelectionIndicators",
 }) do
     BlizzardRuntime[method] = ignore
 end

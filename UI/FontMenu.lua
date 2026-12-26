@@ -63,7 +63,14 @@ local function sizeLabel(self, nameStyles)
     return self.selectedLevelTier and "Level size" or "Base level size"
 end
 
+-- The level tier whose size is being edited, for the preview.
+function FontMenu:EditingTier()
+    if menu().modern then return menu().modern.tier end
+    return self.frame and self.frame:IsShown() and self.selectedLevelTier
+end
+
 function FontMenu:Refresh()
+    if menu().modern then return menu().modern:Refresh() end
     if namespace.Preview then namespace.Preview:Refresh() end
     if not self.frame then return end
     local Menu = menu()

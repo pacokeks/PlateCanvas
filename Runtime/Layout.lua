@@ -154,6 +154,7 @@ function Runtime:ResizePlate(unit, view)
     -- Forces the height pass in the selection update.
     view.healthSectionHeight = nil
     self:UpdateSelectionIndicator(unit, view)
+    self:ResizeExtras(view)
     NameplateCVars:FitStacking(view.basePlate, view)
 end
 

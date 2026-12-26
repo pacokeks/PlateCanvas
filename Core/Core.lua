@@ -26,7 +26,7 @@ end
 local SWITCHES = {
     npcAbovePlayers = false, easyTotemTarget = false, platerDoubleArrows = false,
     whiteTargetOutline = false, targetHighlightEnabled = true, darkFocusEnabled = true, focusBorderEnabled = true,
-    showQuestieIcon = false, threatColorSteps = true, showFactionBadge = false,
+    showQuestIcons = false, threatColorSteps = true, showFactionBadge = false,
     firstNameOnly = false, hideFurnitureNames = true,
     blizzardThreatPercent = false, blizzardThreatFallback = true,
     showCastTargetName = true, highlightImportantCasts = true, showBuffs = true, showDebuffs = true,
@@ -246,15 +246,15 @@ function Core:SetThreatTextStyle(size, outline, colored)
     refreshMenu()
 end
 
-function Core:SetQuestieIconShown(shown)
-    store(self, "showQuestieIcon", shown)
-    self.runtime:RefreshQuestieIcons()
+function Core:SetQuestIconsShown(shown)
+    store(self, "showQuestIcons", shown)
+    self.runtime:RefreshQuestIcons()
     refreshMenu()
 end
 
-function Core:SetQuestieIconSize(size)
-    namespace.TextSettings:SetQuestieIconSize(size)
-    self.runtime:RefreshQuestieIcons()
+function Core:SetQuestIconSize(size)
+    namespace.TextSettings:SetQuestIconSize(size)
+    self.runtime:RefreshQuestIcons()
     refreshMenu()
 end
 
@@ -338,6 +338,21 @@ function Core:SetDesign(key)
     return true
 end
 
+-- Extras -----------------------------------------------------------------------------------
+
+function Core:SetExtra(feature, field, value)
+    local Extras = namespace.Extras
+    local before = Extras.values[feature] and Extras.values[feature][field]
+    if not Extras:Set(feature, field, value) then return false end
+    -- A newly picked design brings its own size.
+    local loads = value ~= before and Extras:Field(feature, field).loads
+    for key, loaded in pairs(loads and loads[value] or {}) do Extras:Set(feature, key, loaded) end
+    self.runtime:ApplyExtras()
+    namespace.ExtrasMenu:Refresh()
+    namespace.Preview:Refresh()
+    return true
+end
+
 -- Loading ----------------------------------------------------------------------------------
 
 local function loadSettings(database)
@@ -376,6 +391,7 @@ local function loadSettings(database)
     local alignment = database.nameAlignment
     Config.nameAlignment = namespace.PlateGeometry:NameAlignment(alignment) and alignment or nil
     namespace.PlateTypes:Initialize(database)
+    namespace.Extras:Initialize(database)
     Config.healthCornerRadius = cornerRadius(database.healthCornerRadius)
 end
 

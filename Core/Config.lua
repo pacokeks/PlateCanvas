@@ -52,7 +52,7 @@ local Config = {
         name = {x = 0, y = 0}, health = {x = 0, y = 0}, cast = {x = 0, y = 0},
         castTime = {x = 0, y = 0}, castTarget = {x = 0, y = 0},
     },
-    classificationMarkerStyle = "icons", showFactionBadge = false, showQuestieIcon = false,
+    classificationMarkerStyle = "icons", showFactionBadge = false, showQuestIcons = false,
 
     colors = {
         -- Frame

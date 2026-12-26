@@ -2,8 +2,8 @@ local _, namespace = ...
 local Rules = namespace.Rules
 local EncounterMenu = {}
 
-function EncounterMenu:Create(menu)
-    local panel = menu:CreatePanel("PlateCanvasEncounterMenu", "Encounter Rules")
+function EncounterMenu:Create(menu, host)
+    local panel = menu:CreatePanel("PlateCanvasEncounterMenu", "Encounter Rules", nil, nil, host)
     local selected = 1
     local help = menu:CreateText(panel, "", 22, -78, "GameFontHighlightSmall")
     help:SetWidth(336)
@@ -50,6 +50,7 @@ function EncounterMenu:Create(menu)
             else
                 namespace.Runtime:RefreshEncounterRules()
             end
+            namespace.Preview:Refresh()
         end
         status:SetText(ok and "Saved" or errorMessage)
     end)

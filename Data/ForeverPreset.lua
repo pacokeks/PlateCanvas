@@ -100,6 +100,6 @@ function namespace.GetProfileNpcId(unit)
         return nil
     end
     if type(guid) == "string" and not guid:match("^Player%-") then
-        return tonumber(guid:match("^[^%-]+%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+        return tonumber(guid:match("^[^%-]+%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")), guid:sub(1, 11) == "GameObject-"
     end
 end

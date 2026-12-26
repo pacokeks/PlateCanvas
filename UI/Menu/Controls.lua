@@ -1,7 +1,7 @@
 local _, namespace = ...
 
--- Larger controls: the choice dropdowns (mode, target style, text element), the size and
--- text position sliders, the per-element extras and the critter name switch.
+-- Larger controls: the choice dropdown, the reload prompt, the size and text position
+-- sliders, the per-element extras and the critter name setting.
 
 local Menu = namespace.Menu
 local Shared = namespace.MenuShared
@@ -10,8 +10,6 @@ local CRITTER_NAMES_CVAR = Shared.CRITTER_NAMES_CVAR
 local COLORS = Shared.COLORS
 local SLIDER_SETTINGS = Shared.SLIDER_SETTINGS
 local TEXT_CATEGORIES = Shared.TEXT_CATEGORIES
-local TARGET_STYLES = Shared.TARGET_STYLES
-local NAMEPLATE_MODES = Shared.NAMEPLATE_MODES
 local POSITION_SETTINGS = Shared.POSITION_SETTINGS
 
 -- A dropdown of choices (a list, or a function returning one when the choices change):
@@ -71,50 +69,18 @@ function Menu:ShowChoice(dropdown, choices, selected)
     end
 end
 
--- The mode switch takes effect after a reload, so a reload prompt shows while it differs.
-function Menu:CreateModeControls()
-    self:CreateText(self.frame, "Nameplate mode", 22, -65)
-    local database = self.core.database
-    self.controls.mode = self:CreateChoiceDropdown(self.frame, "PlateCanvasMode", NAMEPLATE_MODES,
-        function(key) return database.nameplateMode == key end,
-        function(key) self.core:SetNameplateMode(key) end,
-        {-22, -57, -6, -53, 164})
-    local footer = Config.nameplateMode == "blizzard" and -244 or -433
-    self.reloadMessage = self:CreateText(self.frame, "", 22, footer,
-        "GameFontHighlightSmall", COLORS.gold)
-    self.reloadButton = self:CreateButton(self.frame, "Reload UI", 22,
-        footer - 24, 336, function()
-            if InCombatLockdown and InCombatLockdown() then return end
-            if database.nameplateMode ~= Config.nameplateMode then ReloadUI() end
-        end)
+-- Shown below the page while the picked mode waits for a reload.
+function Menu:CreateReloadPrompt(y)
+    self.pageHeight = 20 - y
+    self.reloadMessage = self:CreateText(self.frame, "", 22, y - 4, "GameFontHighlightSmall", COLORS.gold)
+    self.reloadButton = self:CreateButton(self.frame, "Reload UI", 22, y - 22, 336, function()
+        if InCombatLockdown and InCombatLockdown() then return end
+        if self.core.database.nameplateMode ~= Config.nameplateMode then ReloadUI() end
+    end)
     self.frame:RegisterEvent("PLAYER_REGEN_DISABLED")
     self.frame:RegisterEvent("PLAYER_REGEN_ENABLED")
     self.frame:SetScript("OnEvent", function() self:RefreshMode() end)
     self:RefreshMode()
-end
-
-local function designChoices()
-    local choices = {}
-    for index, design in ipairs(namespace.Designs.list) do choices[index] = {key = design.key, label = design.label} end
-    return choices
-end
-
-function Menu:CreateDesignDropdown()
-    return self:CreateChoiceDropdown(self.frame, "PlateCanvasDesign", designChoices,
-        function(key) return namespace.Designs.active == key end,
-        function(key) self.core:SetDesign(key) end,
-        {-22, -737, -6, -733, 164})
-end
-
-function Menu:RefreshDesign()
-    self:ShowChoice(self.controls.design, designChoices, namespace.Designs.active)
-end
-
-function Menu:CreateTargetStyleDropdown()
-    return self:CreateChoiceDropdown(self.frame, "PlateCanvasTargetStyle", TARGET_STYLES,
-        function(key) return Config.targetStyle == key end,
-        function(key) self.core:SetTargetStyle(key) end,
-        {-22, -158, -6, -162, 164})
 end
 
 -- NPC name and title are shown on a friendly preview plate.
@@ -180,12 +146,12 @@ function Menu:CreateSharedPlateControls(bars, text)
     self.controls.threatTextSize = self:CreateSlider(threat, namespace.TextSettings.threatTextSize, -380,
         function(value) threatStyle(value) end)
 
-    local questie = extrasFrame(self, "questieIconControls")
-    self.controls.questieIcon = self:CreateCheckbox(questie, "Show Questie Loot Icon", 22, -333, function(box)
-        self.core:SetQuestieIconShown(not not box:GetChecked())
+    local questIcon = extrasFrame(self, "questIconControls")
+    self.controls.questIcon = self:CreateCheckbox(questIcon, "Show quest icons (Blizzard and Questie)", 22, -333, function(box)
+        self.core:SetQuestIconsShown(not not box:GetChecked())
     end)
-    self.controls.questieIconSize = self:CreateSlider(questie, namespace.TextSettings.questieIconSize, -373,
-        function(value) self.core:SetQuestieIconSize(value) end)
+    self.controls.questIconSize = self:CreateSlider(questIcon, namespace.TextSettings.questIconSize, -373,
+        function(value) self.core:SetQuestIconSize(value) end)
 
     self:CreateSection(self.textPanel, "POSITION", -112)
     for index, setting in ipairs(POSITION_SETTINGS) do
@@ -210,17 +176,17 @@ function Menu:CreateSharedPlateControls(bars, text)
         "Debuffs in front of enemy name and level", 22, -444, function() self.core:Toggle("debuffsAboveName") end)
 end
 
-function Menu:CreateCritterNamesControl()
+-- nil on clients without the setting.
+function Menu:CritterNamesShown()
     local get = C_CVar and C_CVar.GetCVar or GetCVar
-    if not get or get(CRITTER_NAMES_CVAR) == nil then return end
-    self.controls.critterNames = self:CreateCheckbox(self.frame, "Show floating critter names", 22, -89, function(control)
-        local set = C_CVar and C_CVar.SetCVar or SetCVar
-        local value = control:GetChecked() and "1" or "0"
-        local ok, result = pcall(set, CRITTER_NAMES_CVAR, value)
-        local actual = get(CRITTER_NAMES_CVAR)
-        if not ok or result == false or actual ~= value then
-            print("PlateCanvas: WoW did not change floating critter names.")
-        end
-        control:Refresh(actual == "1")
-    end)
+    local value = get and get(CRITTER_NAMES_CVAR)
+    if value ~= nil then return value == "1" end
+end
+
+function Menu:SetCritterNames(shown)
+    local set = C_CVar and C_CVar.SetCVar or SetCVar
+    local ok, result = pcall(set, CRITTER_NAMES_CVAR, shown and "1" or "0")
+    if not ok or result == false or self:CritterNamesShown() ~= shown then
+        print("PlateCanvas: WoW did not change floating critter names.")
+    end
 end

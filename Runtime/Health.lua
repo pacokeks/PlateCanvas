@@ -10,6 +10,7 @@ local Client = namespace.Client
 local DisplayText = namespace.DisplayText
 local PlateTypes = namespace.PlateTypes
 local Rules = namespace.Rules
+local Extras = namespace.Extras
 local TextSettings = namespace.TextSettings
 local setStatusBarColor = Shared.setStatusBarColor
 
@@ -40,33 +41,70 @@ function Runtime:SetProfileMarker(view, text, isQuest)
     marker:SetText(text)
 end
 
-function Runtime:UpdateQuestieIcon(unit, view)
-    local api = Questie and Questie.API
-    local texture
-    if Config.showQuestieIcon and view.showHealthBar ~= false and not view.friendlyPlayer
-        and api and api.isReady and api.GetQuestObjectiveIconForUnit then
-        local guid = DisplayText:SafeValue(UnitGUID(unit), nil)
-        if type(guid) == "string" and (guid:match("^Creature%-") or guid:match("^Vehicle%-")) then
-            texture = api.GetQuestObjectiveIconForUnit(guid)
+Runtime.QUEST_AVAILABLE = "Interface\\GossipFrame\\AvailableQuestIcon"
+local QUEST_TURN_IN = "Interface\\GossipFrame\\ActiveQuestIcon"
+
+-- The client's cursor for a unit is the only hint that an NPC offers or takes a quest. It
+-- comes as an atlas, a path or a file ID, depending on the client.
+local cursorProbe, cursorFiles
+local function questGiverIcon(unit)
+    if not SetUnitCursorTexture then return nil end
+    if not cursorProbe then
+        cursorProbe, cursorFiles = UIParent:CreateTexture(nil, "BACKGROUND"), {}
+        cursorProbe:Hide()
+        for _, name in ipairs(GetFileIDFromPath and {"Quest", "QuestRepeatable", "QuestTurnIn"} or {}) do
+            for _, prefix in ipairs({"", "Unable"}) do
+                local file = GetFileIDFromPath("Interface\\Cursor\\" .. prefix .. name)
+                if file then cursorFiles[file] = name end
+            end
         end
     end
-    self:SetQuestieIcon(view, texture)
+    cursorProbe:SetTexture(nil)
+    local ok, found = pcall(SetUnitCursorTexture, cursorProbe, unit)
+    if not ok or not DisplayText:SafeValue(found, false) then return nil end
+    local cursor = cursorProbe.GetAtlas and DisplayText:SafeValue(cursorProbe:GetAtlas(), nil)
+        or DisplayText:SafeValue(cursorProbe:GetTexture(), nil)
+    cursor = tostring(cursorFiles[cursor] or cursor):lower()
+    if cursor:find("questturnin", 1, true) then return QUEST_TURN_IN end
+    return cursor:find("quest", 1, true) and Runtime.QUEST_AVAILABLE or nil
 end
 
-function Runtime:SetQuestieIcon(view, texture)
-    local icon = view.questieIcon
+local function questieIcon(unit)
+    local api = Questie and Questie.API
+    if not (api and api.isReady and api.GetQuestObjectiveIconForUnit) then return nil end
+    local guid = DisplayText:SafeValue(UnitGUID(unit), nil)
+    if type(guid) == "string" and (guid:match("^Creature%-") or guid:match("^Vehicle%-")) then
+        return api.GetQuestObjectiveIconForUnit(guid)
+    end
+end
+
+-- Questie knows what kind of objective a unit is; Blizzard's icons cover the rest.
+function Runtime:UpdateQuestIcon(unit, view)
+    local texture
+    if Config.showQuestIcons and not view.friendlyPlayer then
+        texture = questieIcon(unit) or view.friendlyNpc and questGiverIcon(unit)
+            or self:IsQuestUnit(unit) and Runtime.QUEST_AVAILABLE or nil
+    end
+    self:SetQuestIcon(view, texture)
+end
+
+function Runtime:SetQuestIcon(view, texture)
+    local icon = view.questIcon
     if texture then
         if not icon then
             icon = view.healthForeground:CreateTexture(nil, "OVERLAY")
-            view.questieIcon = icon
+            view.questIcon = icon
         end
-        local offset = Config.textOffsets.questieIcon
-        local x, y = offset.x - 3, offset.y
-        local size = Config.questieIconSize
-        if icon.offsetX ~= x or icon.offsetY ~= y then
+        local offset = Config.textOffsets.questIcon
+        -- Above the name, and on plates with a bar also above the debuffs.
+        local nameOnly = view.showHealthBar == false
+        local anchor = nameOnly and view.name or view.healthForeground
+        local x, y = offset.x, offset.y + (nameOnly and 2 or 22)
+        local size = Config.questIconSize
+        if icon.anchor ~= anchor or icon.offsetX ~= x or icon.offsetY ~= y then
             icon:ClearAllPoints()
-            icon:SetPoint("RIGHT", view.healthForeground, "LEFT", x, y)
-            icon.offsetX, icon.offsetY = x, y
+            icon:SetPoint("BOTTOM", anchor, "TOP", x, y)
+            icon.anchor, icon.offsetX, icon.offsetY = anchor, x, y
         end
         if icon.size ~= size then
             icon:SetSize(size, size)
@@ -82,9 +120,9 @@ function Runtime:SetQuestieIcon(view, texture)
     end
 end
 
-function Runtime:RefreshQuestieIcons()
+function Runtime:RefreshQuestIcons()
     for unit, view in pairs(self.activePlates) do
-        self:UpdateQuestieIcon(unit, view)
+        self:UpdateQuestIcon(unit, view)
     end
 end
 
@@ -112,7 +150,7 @@ end
 function Runtime:UpdateProfileDetails(unit, view, identity, threatOnly)
     local npc = identity.profileNpcId
     if not threatOnly then
-        self:UpdateQuestieIcon(unit, view)
+        self:UpdateQuestIcon(unit, view)
         updateHealthMarkers(view, npc)
     end
     if view.nameOnlyNpc or view.friendlyPlayer then
@@ -121,8 +159,9 @@ function Runtime:UpdateProfileDetails(unit, view, identity, threatOnly)
     end
     local custom = Rules.npcs[npc] and Rules.npcs[npc].color or namespace.npcColors[npc]
     local threat = custom and DisplayText:SafeValue(UnitThreatSituation("player", unit), nil)
-    local showQuest = TextSettings:IsShown("questMarker") and self:IsQuestUnitOutOfCombat(unit)
-    local markerText = showQuest and "!" or threat and threat >= 2 and "*" or ""
+    local showQuest = TextSettings:IsShown("questMarker") and (self:IsQuestUnitOutOfCombat(unit)
+        or view.questProgress and Extras.values.quest.combat) and true or false
+    local markerText = showQuest and (view.questProgress or "!") or threat and threat >= 2 and "*" or ""
     local priority = namespace.unitRules[npc] or namespace.unitRules[identity.profileName]
     if markerText == "" and Config.highlightImportantCasts and priority then markerText = "*" end
     local target = Config.highlightImportantCasts and namespace.fixateTargets[npc]
@@ -217,7 +256,7 @@ end
 -- Blizzard's step ColorCurve turns the (possibly secret) percent into a color inside
 -- the engine, so the steps work without ever comparing the percent in Lua.
 function Runtime:GetThreatColor(state, percent, hasPercent)
-    local base = Config.colors[state]
+    local base = state == "offtank" and Extras.values.offtank.color or Config.colors[state]
     local target = Config.threatColorSteps and hasPercent and Config.colors[THREAT_STEP_TARGET[state]]
     if not base or not target or not (C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor) then
         return base
@@ -299,6 +338,10 @@ function Runtime:GetHealthColor(unit, identity)
         isTapDenied = DisplayText:SafeValue(UnitIsTapDenied(unit), false)
     end
     if view and view.fixated and not isTapDenied then return Rules.appearance.fixatecolor end
+    if Extras.values.raidMarker.enabled and not isTapDenied then
+        local marker = UnitStyle.markerColors[DisplayText:SafeValue(GetRaidTargetIndex(unit), nil) or 0]
+        if marker then return marker end
+    end
     if style and style.health and not isTapDenied and threatState == "safe" and
         (not identity or not Rules.npcs[identity.profileNpcId]) then return style.health end
     identity = identity or self:BuildPlateIdentity(unit)
@@ -386,6 +429,7 @@ function Runtime:UpdateHealth(unit, recolor, absorb)
     view.health:SetMinMaxValues(0, maximum)
     view.health:SetValue(health)
     if absorb ~= false then self:UpdateAbsorbValues(unit, view) end
+    self:UpdateLowHealth(unit, view)
     view.healthMarker:SetAlpha(markerAlpha(view, unit, health, maximum))
     self:SetHealthLabels(view, AbbreviateNumbers(health), percentText(unit, health, maximum))
 end

@@ -1,93 +1,62 @@
 local _, namespace = ...
 
--- The main settings window: a frame with title bar, then one page layout for custom
--- plates or a short one for Blizzard plates.
+-- The main settings window: a frame with title bar and one short page. Its buttons open
+-- the side panels that hold the settings.
 
 local Menu = namespace.Menu
 local Shared = namespace.MenuShared
 local Config = namespace.Config
 local COLORS = Shared.COLORS
 
-local function toggleProfiles(self)
-    self.profilePanel = self.profilePanel or namespace.ProfileMenu:Create(self)
-    self:TogglePanel(self.profilePanel)
+-- A button that opens a panel; create builds the panel on first use.
+local function opener(self, label, field, create)
+    return {label, function()
+        self[field] = self[field] or create()
+        self:TogglePanel(self[field])
+    end}
 end
 
-local function toggleEncounterRules(self)
-    self.encounterPanel = self.encounterPanel or namespace.EncounterMenu:Create(self)
-    self:TogglePanel(self.encounterPanel)
+local function designChoices()
+    local choices = {}
+    for index, design in ipairs(namespace.Designs.list) do choices[index] = {key = design.key, label = design.label} end
+    return choices
 end
 
-local function cycleMarkerStyle(self)
-    self.core:SetClassificationMarkerStyle(Config.classificationMarkerStyle == "letters" and "icons" or "letters")
-end
-
-local function blizzardPage(self)
-    return {
-        {"call", function(menu, frame)
-            local note = menu:CreateText(frame, "Recolors Blizzard health bars. Blizzard controls their layout.",
-                22, -118, "GameFontHighlightSmall", COLORS.muted)
-            note:SetWidth(336)
-            note:SetJustifyH("LEFT")
-        end},
-        {"button", "Configure Colors", 22, -158, 336, function() namespace.ColorMenu:Toggle() end, "colors"},
-        {"button", "Profiles", 22, -206, 164, function() toggleProfiles(self) end},
-        {"button", "Reset to Standard", 194, -206, 164, function() self:ConfirmResetDefaults() end},
-        {"button", "Encounter Rules", 22, -250, 336, function() toggleEncounterRules(self) end},
-    }
-end
-
--- Custom plate page, in creation order (the order widgets are numbered in).
-local function customPage(self)
-    local page = {
-        {"switch", "castTarget", "Show cast target name", 22, -241, "showCastTargetName"},
-        {"switch", "importantCasts", "Highlight important casts", 22, -269, "highlightImportantCasts"},
-        {"text", "Target Style", 22, -166},
-        {"call", function(menu) menu.controls.target = menu:CreateTargetStyleDropdown() end},
-        {"slider", "targetArrowSpacing", namespace.TargetMarks.spacing, -196,
-            function(value) self.core:SetTargetArrowSpacing(value) end},
-        {"text", "Easier Target", 22, -429},
-        {"call", function(menu)
-            menu.controls.emphasis = menu:CreateChoiceDropdown(menu.frame, "PlateCanvasEmphasis",
-                namespace.UnitStyle.emphasisModes, function(key) return Config.emphasisMode == key end,
-                function(key) menu.core:SetEmphasisMode(key) end, {-22, -421, -6, -425, 210})
-        end},
-        {"switch", "targetHighlight", "Zielaufhellung", 194, -241, "targetHighlightEnabled"},
-        {"switch", "platerDoubleArrows", "Plater-Doppelpfeile", 22, -297, "platerDoubleArrows"},
-        {"switch", "darkFocusEnabled", "Dunkle Fokusfläche", 194, -297, "darkFocusEnabled"},
-        {"switch", "focusBorderEnabled", "Türkiser Fokusrahmen", 22, -325, "focusBorderEnabled"},
-        {"switch", "hideFurnitureNames", "Hide furniture names", 194, -325, "hideFurnitureNames"},
-        {"slider", "targetHighlightPercent", {label = "Zielaufhellung (%)", min = 0, max = 100, step = 1}, -384,
-            function(value) self.core:SetTargetHighlightPercent(value) end},
-        {"switch", "factionBadge", "Faction Badge", 22, -353, "showFactionBadge"},
-    }
+local function mainPage(self)
+    local core = self.core
+    local custom = Config.nameplateMode ~= "blizzard"
+    local page = {}
     local function add(entry) page[#page + 1] = entry end
-    -- Name tweaks that only Forever's name formats use.
-    if namespace.Client:Flavor() == "forever" then
-        add({"switch", "firstNameOnly", "First name only", 194, -269, "firstNameOnly"})
-        add({"text", "Elite and rare markers", 22, -492})
-        add({"button", "Icons", 194, -484, 164, function() cycleMarkerStyle(self) end, "classificationMarkerStyle"})
+    add({"section", "GENERAL"})
+    -- A new mode takes effect after a reload; RefreshMode asks for it.
+    add({"choice", "Nameplate mode", "PlateCanvasMode", Shared.NAMEPLATE_MODES,
+        function(key) return core.database.nameplateMode == key end, function(key) core:SetNameplateMode(key) end})
+    add({"choice", "Design (reloads the UI)", "PlateCanvasDesign", designChoices,
+        function(key) return namespace.Designs.active == key end, function(key) core:SetDesign(key) end})
+    if custom then add(Menu.Switch("Show NPC nameplates above players", "npcAbovePlayers")) end
+    if self:CritterNamesShown() ~= nil then
+        add({"toggle", "Show floating critter names", function() return self:CritterNamesShown() end,
+            function(shown) self:SetCritterNames(shown) end})
     end
-    add({"call", function(menu, frame)
-        local plateTypes = namespace.PlateTypeMenu:Create(menu)
-        menu:CreateButton(frame, "Plate Types", 22, -122, 336, function() menu:TogglePanel(plateTypes) end)
-    end})
-    add({"button", "Profiles", 22, -521, 164, function() toggleProfiles(self) end})
-    add({"button", "Reset to Standard", 194, -521, 164, function() self:ConfirmResetDefaults() end})
-    add({"button", "Encounter Rules", 22, -558, 336, function() toggleEncounterRules(self) end})
-    add({"switch", nil, "Dispels I can use", 22, -593, "showOwnDispels", true})
-    add({"switch", nil, "Dispels for everyone", 194, -593, "showAllDispels", true})
-    add({"switch", nil, "Interrupts I can use", 22, -619, "showOwnInterrupts", true})
-    add({"switch", nil, "Interrupts for everyone", 194, -619, "showAllInterrupts", true})
-    add({"switch", "npcAbovePlayers", "Show NPC nameplates above players", 22, -709, "npcAbovePlayers"})
-    add({"switch", "blizzardThreatPercent", "Blizzard threat % (can exceed 100)", 22, -649, "blizzardThreatPercent"})
-    add({"switch", "blizzardThreatFallback", "Fallback to PlateCanvas % if Blizzard has none", 22, -679,
-        "blizzardThreatFallback"})
-    add({"switch", "whiteTargetOutline", "White target outline", 194, -353, "whiteTargetOutline"})
-    add({"switch", "easyTotemTarget", "Easy Totem Target", 22, -456, "easyTotemTarget"})
-    -- Last, so the widgets above keep their creation order.
-    add({"text", "Design (reloads the UI)", 22, -745})
-    add({"call", function(menu) menu.controls.design = menu:CreateDesignDropdown() end})
+
+    add({"section", "NAMEPLATES"})
+    local extras = {"Extras", function() namespace.ExtrasMenu:Toggle() end}
+    local rules = opener(self, "Encounter Rules", "encounterPanel", function() return namespace.EncounterMenu:Create(self) end)
+    if custom then
+        self.plateTypePanel = namespace.PlateTypeMenu:Create(self)
+        self:CreateSettingPanels()
+        add({"buttons", opener(self, "Plate Types", "plateTypePanel")})
+        add({"buttons", opener(self, "Target & Focus", "targetPanel"), opener(self, "Threat & Tank", "threatPanel")})
+        add({"buttons", opener(self, "Casts & Auras", "castPanel"), opener(self, "Names & Markers", "namePanel")})
+    else
+        add({"note", "Recolors Blizzard health bars. Blizzard controls their layout."})
+        add({"buttons", {"Colors", function() namespace.ColorMenu:Toggle() end}})
+    end
+    add({"buttons", extras, rules})
+
+    add({"section", "PROFILE"})
+    add({"buttons", opener(self, "Profiles", "profilePanel", function() return namespace.ProfileMenu:Create(self) end),
+        {"Reset to Standard", function() self:ConfirmResetDefaults() end}})
     return page
 end
 
@@ -114,12 +83,11 @@ local function titleBar(self, frame)
 end
 
 function Menu:CreateWindow()
-    local blizzardMode = Config.nameplateMode == "blizzard"
-    local frame = self:CreateDialog("PlateCanvasMenu", UIParent, blizzardMode and 310 or 790)
+    if namespace.Designs:UsesTabs() then return namespace.ModernMenu:CreateWindow(self) end
+    local frame = self:CreateDialog("PlateCanvasMenu", UIParent, 400)
     self.frame = frame
-    self.controls, self.panels, self.switches = {}, {}, {}
+    self.controls, self.panels, self.switches, self.choices = {}, {}, {}, {}
     self.textCategory = "name"
-    frame:SetPoint("CENTER")
     frame:SetMovable(true)
     titleBar(self, frame)
     frame:SetScript("OnHide", function()
@@ -132,7 +100,7 @@ function Menu:CreateWindow()
         if namespace.Preview then namespace.Preview:Show(frame) end
     end)
     table.insert(UISpecialFrames, "PlateCanvasMenu")
-    self:CreateModeControls()
-    self:CreateCritterNamesControl()
-    self:BuildLayout(frame, blizzardMode and blizzardPage(self) or customPage(self))
+    self:CreateReloadPrompt(self:Stack(frame, mainPage(self), -44))
+    -- Hung from its top edge, so the reload prompt adds room at the bottom.
+    frame:SetPoint("TOP", UIParent, "CENTER", 0, frame:GetHeight() / 2)
 end

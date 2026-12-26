@@ -12,6 +12,7 @@ local DisplayText = namespace.DisplayText
 local FriendlyNames = namespace.FriendlyNames
 local NameplateCVars = namespace.NameplateCVars
 local Rules = namespace.Rules
+local Extras = namespace.Extras
 
 -- Mouseover, retried plates and pandemic timers are refreshed this often (seconds).
 local HOVER_INTERVAL = 0.15
@@ -146,6 +147,13 @@ local function onThreat(self, unit)
     if unit == "player" or self.activePlates[unit] then self.pendingThreat[unit] = true end
 end
 
+-- The player's power counts for combo points, an enemy's for its power bar.
+local function onPower(self, unit)
+    if unit == "player" then return self:UpdateComboPoints() end
+    local view = self.activePlates[unit]
+    if view then self:UpdateProfilePower(unit, view) end
+end
+
 -- Talents, spec, role or pet decide the interrupt spell and the threat colors.
 local function onLoadoutChange(self)
     self:RefreshPlayerRole()
@@ -196,6 +204,8 @@ local function onNameUpdate(self, unit)
         self:TrackPlate(unit)
     end
     self:UpdateFactionBadge(unit)
+    view = self.activePlates[unit]
+    if view then self:UpdateExtras(unit, view) end
 end
 
 -- Player auras change role guesses and fixates; unit auras the plate's own icons.
@@ -268,10 +278,12 @@ local ON_EVENT = {
             eachPlate(self, function(_, unit, view) self:UpdateLevelLabel(unit, view) end)
         end)
     end,
-    UNIT_POWER_UPDATE = withView(function(self, unit, view) self:UpdateProfilePower(unit, view) end),
-    UNIT_MAXPOWER = withView(function(self, unit, view) self:UpdateProfilePower(unit, view) end),
+    UNIT_POWER_UPDATE = onPower,
+    UNIT_MAXPOWER = onPower,
+    COMBO_TARGET_CHANGED = function(self) self:UpdateComboPoints() end,
     UNIT_TARGET = withView(function(self, unit, view)
         self:UpdateFixate(unit, view)
+        self:UpdateTargetName(unit, view)
         recolor(self, unit)
     end),
     UNIT_FLAGS = function(self, unit)
@@ -285,11 +297,23 @@ local ON_EVENT = {
             self:UpdateSelectionIndicator(unit, view, false, true)
         end
     end,
-    QUEST_LOG_UPDATE = recolorAll,
+    QUEST_LOG_UPDATE = function(self)
+        self:RefreshQuestProgress()
+        recolorAll(self)
+    end,
     UNIT_AURA = onAura,
-    RAID_TARGET_UPDATE = function(self) self:RefreshRaidTargets() end,
+    RAID_TARGET_UPDATE = function(self)
+        self:RefreshRaidTargets()
+        if Extras.values.raidMarker.enabled then recolorAll(self) end
+    end,
+    -- Weapon enchants can mean tanking on Forever.
+    WEAPON_ENCHANT_CHANGED = function(self)
+        local before = self.playerRole
+        if self:RefreshPlayerRole(true) ~= before then recolorAll(self) end
+    end,
     UPDATE_SHAPESHIFT_FORM = function(self)
         self:RefreshPlayerRole()
+        self:UpdateComboPoints()
         recolorAll(self)
     end,
     PLAYER_SPECIALIZATION_CHANGED = onLoadoutChange,
@@ -374,7 +398,7 @@ local function followQuestie(self)
     if not questie or self.questieCallbacksRegistered then return end
     self.questieCallbacksRegistered = true
     local function refresh()
-        if Config.showQuestieIcon then self:RefreshQuestieIcons() end
+        if Config.showQuestIcons then self:RefreshQuestIcons() end
     end
     if questie.RegisterOnReady then questie.RegisterOnReady(refresh) end
     if questie.RegisterForQuestUpdates then questie.RegisterForQuestUpdates(refresh) end

@@ -21,6 +21,8 @@ end
 local MISSING_EVENTS = {
     PLAYER_SPECIALIZATION_CHANGED = {forever = true, vanilla = true, tbc = true},
     TRAIT_CONFIG_UPDATED = {forever = true, vanilla = true, tbc = true, mists = true},
+    COMBO_TARGET_CHANGED = {vanilla = true, tbc = true, mists = true, retail = true},
+    WEAPON_ENCHANT_CHANGED = {vanilla = true, tbc = true, mists = true, retail = true},
     UNIT_SPELLCAST_EMPOWER_START = {vanilla = true, tbc = true, mists = true},
     UNIT_SPELLCAST_EMPOWER_STOP = {vanilla = true, tbc = true, mists = true},
 }

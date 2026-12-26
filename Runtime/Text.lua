@@ -170,7 +170,7 @@ end
 -- Texts that are redrawn by their own update instead of being placed.
 local REDRAWN_TEXTS = {
     questMarker = function(self, unit, view) self:UpdateProfileDetails(unit, view, view.identity) end,
-    questieIcon = function(self, unit, view) self:UpdateQuestieIcon(unit, view) end,
+    questIcon = function(self, unit, view) self:UpdateQuestIcon(unit, view) end,
     threatPercent = function(self, _, view) self:UpdateThreatText(view) end,
 }
 
@@ -251,6 +251,8 @@ function Runtime:ApplyTextColors(view)
     local castPreset = colors.cast or {1, 1, 1}
     name = pick("name", name)
     local title = pick("title", view.friendlyNpc and Config.colors.npcTitle or name)
+    -- Set for friends and guild members by the Extras.
+    name = view.socialColor or name
     if view.friendlyNpc or view.friendlyPlayer then view.npcTitle:SetTextColor(title[1], title[2], title[3], 1) end
     local painted = {
         [view.name] = name,

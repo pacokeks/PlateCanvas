@@ -2,7 +2,7 @@
 ## Title: PlateCanvas
 ## Notes: PlateCanvas - Nameplates
 ## Author: Pascal
-## Version: 1.1.2
+## Version: 1.1.3
 ## IconTexture: Interface\AddOns\PlateCanvas\icon.png
 ## SavedVariables: PlateCanvasDB, PlateCanvasProfilesDB
 ## OptionalDeps: Questie
@@ -14,14 +14,14 @@ Data\Preset.lua
 Data\ForeverPreset.lua
 Data\StandardProfile.lua
 Data\Designs\Designs.lua
-Data\Designs\Flat.lua
-Data\Designs\Soft.lua
+Data\Designs\Modern.lua
 Settings\Schema.lua
 Settings\ColorSettings.lua
 Settings\FontSettings.lua
 Settings\TextSettings.lua
 Settings\PlateDimensions.lua
 Settings\PlateTypes.lua
+Settings\Extras.lua
 Logic\DisplayText.lua
 Logic\FactionBadge.lua
 Logic\UnitStyle.lua
@@ -32,6 +32,7 @@ Logic\KickRules.lua
 Logic\AuraGroups.lua
 Logic\NameplateCVars.lua
 Data\ForeverEncounterData.lua
+Data\Totems.lua
 Settings\Rules.lua
 Runtime\Runtime.lua
 Runtime\Shared.lua
@@ -42,6 +43,7 @@ Runtime\Auras.lua
 Runtime\Casts.lua
 Runtime\UnitIdentity.lua
 Runtime\Health.lua
+Runtime\Extras.lua
 Runtime\Lifecycle.lua
 Runtime\Debug.lua
 Runtime\Indicators.lua
@@ -59,6 +61,11 @@ UI\FontMenu.lua
 UI\Preview.lua
 UI\PlateTypeMenu.lua
 UI\EncounterMenu.lua
+UI\ExtrasMenu.lua
+UI\Menu\Panels.lua
 UI\ProfileMenu.lua
+UI\Modern\Rows.lua
+UI\Modern\Pages.lua
+UI\Modern\Window.lua
 Core\Core.lua
 Core\SlashCommands.lua

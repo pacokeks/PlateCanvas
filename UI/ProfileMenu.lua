@@ -2,16 +2,16 @@ local _, namespace = ...
 local Profiles = namespace.Profiles
 local ProfileMenu = {}
 
-function ProfileMenu:Create(menu)
+function ProfileMenu:Create(menu, host)
     local selected, refresh
     local panel = menu:CreatePanel("PlateCanvasProfileMenu", "Profiles", function()
         selected = Profiles:GetActiveName()
         refresh("")
-    end)
-    panel:SetHeight(292)
+    end, nil, host)
+    panel:SetHeight(388)
 
     local active = menu:CreateText(panel, "", 22, -55)
-    local status = menu:CreateText(panel, "", 22, -251, "GameFontHighlightSmall")
+    local status = menu:CreateText(panel, "", 22, -344, "GameFontHighlightSmall")
     status:SetWidth(336)
     status:SetJustifyH("LEFT")
 
@@ -86,6 +86,35 @@ function ProfileMenu:Create(menu)
     input:SetScript("OnEnterPressed", saveNew)
     menu:CreateButton(panel, "Save as New", 234, -189, 124, saveNew)
 
+    menu:CreateText(panel, "Share: profile text", 22, -236, "GameFontHighlightSmall")
+    local share = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
+    share:SetSize(326, 28)
+    share:SetPoint("TOPLEFT", panel, "TOPLEFT", 28, -257)
+    share:SetAutoFocus(false)
+    share:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    local export = menu:CreateButton(panel, "Export Current Setup", 22, -298, 164, function()
+        share:SetText(Profiles:Export(menu.core.database))
+        share:SetFocus()
+        share:HighlightText()
+        refresh("Press Ctrl+C to copy the text.")
+    end)
+    local import = menu:CreateButton(panel, "Import as New", 194, -298, 164, function()
+        if input:GetText():match("^%s*$") then
+            return refresh("Paste the text here and enter a new profile name above.")
+        end
+        local name, message = Profiles:Import(share:GetText(), input:GetText())
+        if name then
+            selected = name
+            input:SetText("")
+            share:SetText("")
+            share:ClearFocus()
+        end
+        refresh(name and "Imported. Choose Load to use it." or message)
+    end)
+    local canShare = Profiles:CanShare()
+    export:SetEnabled(canShare)
+    import:SetEnabled(canShare)
+
     refresh = function(message)
         local name = Profiles:GetActiveName()
         active:SetText("Active profile: " .. name)
@@ -93,7 +122,9 @@ function ProfileMenu:Create(menu)
         else UIDropDownMenu_SetText(dropdown, selected) end
         load:SetEnabled(Profiles:Exists(selected))
         save:SetEnabled(name ~= "Standard")
-        if message == "" and name == "Standard" then
+        if message == "" and not Profiles:CanShare() then
+            message = "This client cannot share profiles as text."
+        elseif message == "" and name == "Standard" then
             message = "Use Save as New to keep edits to Standard."
         end
         status:SetText(message)
