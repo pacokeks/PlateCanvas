@@ -147,9 +147,8 @@ function Menu:CreateSharedPlateControls(bars, text)
         function(value) threatStyle(value) end)
 
     local questIcon = extrasFrame(self, "questIconControls")
-    self.controls.questIcon = self:CreateCheckbox(questIcon, "Show quest icons (Blizzard and Questie)", 22, -333, function(box)
-        self.core:SetQuestIconsShown(not not box:GetChecked())
-    end)
+    self.controls.showQuestIcons = self:CreateCheckbox(questIcon, "Show quest icons (Blizzard and Questie)", 22, -333,
+        function() self.core:Toggle("showQuestIcons") end)
     self.controls.questIconSize = self:CreateSlider(questIcon, namespace.TextSettings.questIconSize, -373,
         function(value) self.core:SetQuestIconSize(value) end)
 
@@ -190,3 +189,31 @@ function Menu:SetCritterNames(shown)
         print("PlateCanvas: WoW did not change floating critter names.")
     end
 end
+
+-- One of NameplateCVars.shownPlates; nil on clients without the setting. WoW reads the
+-- leading number of a value such as "1/console".
+function Menu:PlatesShown(cvar)
+    local get = C_CVar and C_CVar.GetCVar or GetCVar
+    local value = get and get(cvar)
+    if value ~= nil then return tonumber(value:match("^%d+")) == 1 end
+end
+
+function Menu:SetPlatesShown(cvar, shown)
+    if InCombatLockdown and InCombatLockdown() then
+        print("PlateCanvas: leave combat to change WoW's nameplate visibility.")
+    else
+        local set = C_CVar and C_CVar.SetCVar or SetCVar
+        local ok, result = pcall(set, cvar, shown and "1" or "0")
+        if not ok or result == false or self:PlatesShown(cvar) ~= shown then
+            print("PlateCanvas: WoW did not change " .. cvar .. ".")
+        end
+    end
+    -- A refused change flips the checkbox back.
+    self:Refresh()
+end
+
+-- The NPC types PlateCanvas can hide on its own.
+Menu.npcTypes = {
+    {key = "friendlyNpc", label = "Friendly NPCs"}, {key = "neutralNpc", label = "Neutral NPCs (not attackable)"},
+    {key = "critter", label = "Critters"},
+}

@@ -80,6 +80,13 @@ for number, filter in ipairs(MARKED_BUFFS) do
     end
 end
 
+-- Judgement of Wisdom, every rank and from any paladin; apart from the debuff settings.
+AuraGroups.manaSealSpells = spellSet(20186, 20268, 20352, 20353, 20354, 20355, 25757, 25758, 27164)
+AuraGroups.manaSealGroups = {
+    {key = "manaSeal", filter = "HARMFUL", candidateFilters = {includeSpellIDs = AuraGroups.manaSealSpells},
+        maxFrameCount = 1, keepLongest = true, manaSeal = true},
+}
+
 function AuraGroups:IsEnemyDispel(dispelType)
     return dispelType == "" or ENEMY_DISPELS[dispelType] == true
 end

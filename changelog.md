@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.1.4
+
+### Added
+
+- In **Modern**, open **General** > **Shown nameplates** to toggle friendly NPCs, enemies, enemy pets, minions, guardians, totems and minor enemies. Turn off **Friendly NPC nameplates** to use WoW's floating names. On custom plates you can hide **Friendly NPCs**, **Neutral NPCs (not attackable)** and **Critters** separately. In **Classic**, **Show friendly NPC nameplates** is on the main page and the other controls are under **Names & Markers**. On Forever, the update and **Reset to Standard** each turn on WoW's nameplate options and critter names once.
+- **Show mana seal** shows the icon of Judgement of Wisdom left of an enemy's health bar, no matter which paladin cast it and even when debuffs are off. Its size and position can be changed. It is off by default. In **Modern** it is under **Buffs & Debuffs**, in **Classic** under **Extras**.
+- **WoW nameplate size** on Forever sets WoW's own **Minimum scale** and **Nameplate size**, which also move NPC names up or down. Both are on by default, at 0.8 and 1. Turn one off to restore WoW's default. In **Modern** it is under **General**, in **Classic** under **Extras**.
+- The **Modern** settings window can be made taller to show more options. Drag its bottom right corner; the height is remembered.
+- **Keep ! and ? of quest givers visible** moves the names of quest givers below WoW's sign, which was hidden behind them. It is on by default and its distance can be changed. **Show friendly NPC names higher** raises the names of all other friendly NPCs and is off by default. In **Modern** both are under **General**, in **Classic** under **Extras**.
+
+### Changed
+
+- **Combo points** are now red circles at the lower left of your target's nameplate and on by default for Rogues and Druids in Cat Form. **Show empty points** is off by default. **Size** replaces **Height**. If you adjusted the position, check it again because offsets now start at the left edge. **Move down while the enemy casts** keeps the points clear of the cast bar and is on by default.
+- **Show quest icons** now focuses on quest objectives. PlateCanvas no longer adds a second icon just because an NPC offers or completes a quest.
+
+### Fixed
+
+- Quest icons now appear in front of buffs and other nameplate elements. Quest giver names also update when Questie reports changes, even with **Show quest icons** off.
+
 ## 1.1.3
 
 ### Added

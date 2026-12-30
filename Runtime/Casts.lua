@@ -396,6 +396,7 @@ function Runtime:ApplyCastLayout(view, healthWidth)
     view.interruptMarkerFrame:SetHeight(height)
     self:ApplyCastTextWidths(view)
     self:PlaceTargetName(view)
+    self:PlaceComboPoints(view)
 end
 
 -- Room reserved per text: the timer fits about 2.6 digits, the target name a set

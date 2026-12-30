@@ -401,8 +401,9 @@ local function editedExtras(view, feature, field)
     if feature == "quest" and field == "combat" then marked = marked and quest.enabled and quest.combat end
     Runtime:SetProfileMarker(view, marked and (quest.enabled and "3/8" or "!") or nil, marked)
     Runtime:UpdateThreatText(view)
-    local icon = Questie and "Interface\\AddOns\\Questie\\Icons\\loot.blp" or Runtime.QUEST_AVAILABLE
-    Runtime:SetQuestIcon(view, editing == "questIcon" and not view.friendlyPlayer and Config.showQuestIcons and icon or nil)
+    local icon = Config.showQuestIcons and
+        (Questie and "Interface\\AddOns\\Questie\\Icons\\loot.blp" or Runtime.QUEST_AVAILABLE)
+    Runtime:SetQuestIcon(view, editing == "questIcon" and not view.friendlyPlayer and icon or nil)
 end
 
 -- Which mark the edited field is about, "friend" first like on real plates.
@@ -424,6 +425,8 @@ local function editedFeature(self, view, feature, field)
         tone.r, tone.g, tone.b, feature == "targetName")
     local totem = feature == "totem" and values.totem.enabled and (self.sample == "totem" or values.totem.friendly)
     Runtime:ShowTotemIcon(view, totem and ICONS .. "Spell_Fire_SearingTotem")
+    local seal = feature == "manaSeal" and values.manaSeal.enabled and isEnemyBar(view)
+    Runtime:ShowManaSeal(view, seal and ICONS .. "Spell_Holy_RighteousnessAura")
     local class = feature == "classIcon" and values.classIcon[view.friendlyPlayer and "friendly" or "enemy"]
     Runtime:ShowClassIcon(view, class and "PALADIN")
     Runtime:ShowSocialMark(view, feature == "social" and socialKind(field) or nil)

@@ -12,8 +12,8 @@ local function toggle(key, label, default)
     return {kind = "toggle", key = key, label = label, default = default == true}
 end
 
-local function slider(key, label, min, max, default)
-    return {kind = "slider", key = key, label = label, min = min, max = max, step = 1, default = default}
+local function slider(key, label, min, max, default, step)
+    return {kind = "slider", key = key, label = label, min = min, max = max, step = step or 1, default = default}
 end
 
 -- loads: the values other fields take when a choice is picked.
@@ -56,12 +56,13 @@ Extras.features = {
         }},
     {key = "combo", label = "Combo points",
         help = "Rogue and cat form combo points on your target's nameplate.", fields = {
-            toggle("enabled", "Show combo points"),
-            toggle("empty", "Show empty points", true),
-            slider("height", "Height", 3, 16, 6),
+            toggle("enabled", "Show combo points", true),
+            toggle("empty", "Show empty points"),
+            slider("size", "Size", 4, 30, 7),
             slider("x", "Horizontal position", -100, 100, 0),
-            slider("y", "Vertical position", -100, 100, 0),
-            color("color", "Point color", 1, 0.82, 0.36),
+            slider("y", "Vertical position", -100, 100, 1),
+            toggle("belowCast", "Move down while the enemy casts", true),
+            color("color", "Point color", 0.9, 0.1, 0.1),
             color("fullColor", "Color at full points", 0.95, 0.25, 0.15),
         }},
     {key = "lowHealth", label = "Low health warning",
@@ -77,6 +78,20 @@ Extras.features = {
             slider("size", "Icon size", 12, 60, 24),
             slider("x", "Horizontal position", -100, 100, 0),
             slider("y", "Vertical position", -100, 100, 0),
+        }},
+    {key = "manaSeal", label = "Mana seal",
+        help = "Shows Judgement of Wisdom on enemies, no matter which paladin cast it and which debuffs are shown.", fields = {
+            toggle("enabled", "Show mana seal"),
+            slider("size", "Icon size", 12, 60, 20),
+            slider("x", "Horizontal position", -100, 100, 0),
+            slider("y", "Vertical position", -100, 100, 0),
+        }},
+    {key = "npcPlace", label = "Friendly NPC names",
+        help = "WoW draws the ! and ? of quest givers behind nameplates. Lowering the name puts it below the sign.", fields = {
+            toggle("signs", "Keep ! and ? of quest givers visible", true),
+            slider("below", "Lower quest givers by", 0, 60, 16),
+            toggle("raise", "Show friendly NPC names higher"),
+            slider("height", "Raise names by", 0, 60, 20),
         }},
     {key = "quest", label = "Quest progress",
         help = "Shows your progress, such as 3/8, in place of the ! quest marker. Size and position: Quest Marker under Text. Needs Show Quest Marker.", fields = {
@@ -117,6 +132,17 @@ Extras.features = {
         }},
 }
 
+-- Applied by Logic/NameplateCVars.lua.
+if namespace.Client:Flavor() == "forever" then
+    table.insert(Extras.features, {key = "plateSize", label = "WoW nameplate size", blizzard = true,
+        help = "WoW's own settings. They also move NPC names up or down. Off restores WoW's default.", fields = {
+            toggle("setMinScale", "Set minimum scale", true),
+            slider("minScale", "Minimum scale", 0.5, 1.5, 0.8, 0.05),
+            toggle("setSize", "Set nameplate size", true),
+            slider("size", "Nameplate size", 1, 5, 1),
+        }})
+end
+
 local fields = {}
 for _, feature in ipairs(Extras.features) do
     fields[feature.key] = {}
@@ -130,7 +156,7 @@ local CHECKS = {
     end,
     slider = function(field, value)
         if not Schema.InRange(value, field.min, field.max) then return nil end
-        return Schema.Round(value, 0)
+        return Schema.Round(value, field.step < 1 and 2 or 0)
     end,
     choice = function(field, value)
         for _, choice in ipairs(field.choices) do

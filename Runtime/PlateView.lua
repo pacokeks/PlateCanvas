@@ -422,7 +422,7 @@ end
 -- bar centered where Plater centers it.
 function Runtime:ApplyPlatePosition(view, parent, preview)
     local y = PlateTypes:Value(view, "offset", Config.plateOffsetY) -
-        PlateTypes:Value(view, "castHeight", Config.castHeight) / 2
+        PlateTypes:Value(view, "castHeight", Config.castHeight) / 2 + (view.npcShift or 0)
     if preview then y = y - 8 end
     view:ClearAllPoints()
     view:SetPoint("CENTER", parent, "CENTER", 0, y)

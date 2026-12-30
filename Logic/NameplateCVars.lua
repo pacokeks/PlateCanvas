@@ -66,4 +66,72 @@ function NameplateCVars:ApplyZone()
     return true
 end
 
+-- WoW's nameplate size (Forever). shared: WoW saves it for the whole account, not per character.
+local SIZES = {
+    {cvar = "nameplateMinScale", enabled = "setMinScale", value = "minScale"},
+    {cvar = "nameplateSize", enabled = "setSize", value = "size", shared = true},
+}
+
+-- Switched off, WoW's default is restored once where PlateCanvas had set a value; after
+-- that the setting is the player's again.
+function NameplateCVars:ApplySizes()
+    local values = namespace.Extras.values.plateSize
+    if not values then return true end
+    local guid = UnitGUID("player")
+    if inCombat() or not guid then return false end
+    local profiles = namespace.Profiles.database
+    profiles.plateSizes = profiles.plateSizes or {}
+    local get, set = cvarFunctions()
+    for _, size in ipairs(SIZES) do
+        local owner = size.shared and "account" or guid
+        local applied = profiles.plateSizes[owner] or {}
+        profiles.plateSizes[owner] = applied
+        local value
+        if values[size.enabled] then
+            value = tostring(values[size.value])
+        elseif applied[size.cvar] then
+            value = C_CVar.GetCVarDefault(size.cvar)
+        end
+        local current = get(size.cvar)
+        if current ~= nil and value and tonumber(current) ~= tonumber(value) then pcall(set, size.cvar, value) end
+        applied[size.cvar] = values[size.enabled] or nil
+    end
+    return true
+end
+
+-- WoW's own switches for whole groups of nameplates.
+NameplateCVars.shownPlates = {
+    {cvar = "nameplateShowFriendlyNPCs", label = "Friendly NPC nameplates",
+        desc = "Off: WoW's own floating names instead. Includes neutral NPCs and critters."},
+    {cvar = "nameplateShowEnemies", label = "Enemies", desc = "All enemy nameplates."},
+    {cvar = "nameplateShowEnemyPets", label = "Enemy pets"},
+    {cvar = "nameplateShowEnemyMinions", label = "Enemy minions"},
+    {cvar = "nameplateShowEnemyGuardians", label = "Enemy guardians"},
+    {cvar = "nameplateShowEnemyTotems", label = "Enemy totems"},
+    {cvar = "nameplateShowEnemyMinus", label = "Minor enemies"},
+}
+
+-- Shows all of them once per account and after Reset to Standard (Forever); later
+-- changes, also by key binding, stay.
+function NameplateCVars:ApplyShownStandard()
+    local profiles = namespace.Profiles.database
+    if namespace.Client:Flavor() ~= "forever" or profiles.shownStandard then return true end
+    if inCombat() then return false end
+    local get, set = cvarFunctions()
+    local function show(cvar)
+        local current = get(cvar)
+        if current ~= nil and current ~= "1" then pcall(set, cvar, "1") end
+    end
+    for _, group in ipairs(self.shownPlates) do show(group.cvar) end
+    show("UnitNameNonCombatCreatureName")
+    profiles.shownStandard = true
+    return true
+end
+
+-- Returns false while something still has to be set after combat.
+function NameplateCVars:Apply()
+    local zone, sizes, shown = self:ApplyZone(), self:ApplySizes(), self:ApplyShownStandard()
+    return zone and sizes and shown
+end
+
 return NameplateCVars

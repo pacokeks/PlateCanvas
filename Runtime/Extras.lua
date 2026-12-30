@@ -65,15 +65,18 @@ local function createTargetName(view)
     return frame
 end
 
--- While the cast bar shows, the name can move down by the room the bar takes.
+-- The room the cast bar takes below the health bar while it shows.
+local function castRoom(view)
+    if not view.cast:IsShown() then return 0 end
+    return math.max(0, PlateTypes:Value(view, "castHeight", Config.castHeight)
+        + Config.castGap - PlateTypes:Value(view, "castY", 0))
+end
+
 function Runtime:PlaceTargetName(view)
     if not view.targetName then return end
     local settings, text = Extras.values.targetName, view.targetName.text
-    local design, y = TARGET_DESIGNS[settings.design], settings.y
-    if settings.belowCast and view.cast:IsShown() then
-        y = y - math.max(0, PlateTypes:Value(view, "castHeight", Config.castHeight)
-            + Config.castGap - PlateTypes:Value(view, "castY", 0))
-    end
+    local design = TARGET_DESIGNS[settings.design]
+    local y = settings.y - (settings.belowCast and castRoom(view) or 0)
     text:ClearAllPoints()
     text:SetPoint(design[1], view.healthForeground, design[2], design[3] + settings.x, y)
 end
@@ -166,8 +169,9 @@ end
 local CAT_FORM = 1
 -- Clients that keep the points on the target instead of the player.
 local POINTS_ON_TARGET = {forever = true, vanilla = true, tbc = true}
--- The row's share of the bar width.
-local COMBO_WIDTH = 0.6
+local CIRCLE = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+-- Between the points, and between them and the bar.
+local COMBO_GAP = 2
 
 -- Current and maximum points; nothing for classes and forms without them.
 local function readComboPoints()
@@ -185,36 +189,51 @@ local function readComboPoints()
     return safe(current, nil), namespace.Schema.InRange(maximum, 1, 10) and maximum or 5
 end
 
+local function createComboPoints(view)
+    local row = overlay(view)
+    row:ClearAllPoints()
+    row:SetSize(1, 1)
+    row.points = {}
+    local function place() Runtime:PlaceComboPoints(view) end
+    view.cast:HookScript("OnShow", place)
+    view.cast:HookScript("OnHide", place)
+    return row
+end
+
+-- Below the lower left corner of the bar, or of the cast bar while it shows.
+function Runtime:PlaceComboPoints(view)
+    if not view.comboPoints then return end
+    local settings = Extras.values.combo
+    view.comboPoints:SetPoint("TOPLEFT", view.healthForeground, "BOTTOMLEFT", settings.x,
+        settings.y - COMBO_GAP - (settings.belowCast and castRoom(view) or 0))
+end
+
 function Runtime:ShowComboPoints(view, current, maximum)
     local settings = Extras.values.combo
     if not current or current == 0 and not settings.empty then return hide(view.comboPoints) end
+    view.comboPoints = view.comboPoints or createComboPoints(view)
     local row = view.comboPoints
-    if not row then
-        row = overlay(view)
-        row.points = {}
-        view.comboPoints = row
-    end
-    local width = view.healthForeground:GetWidth() * COMBO_WIDTH / maximum
+    self:PlaceComboPoints(view)
     local color = current >= maximum and settings.fullColor or settings.color
     for index = 1, math.max(maximum, #row.points) do
         local point = row.points[index]
         if not point then
             point = {back = row:CreateTexture(nil, "ARTWORK"), fill = row:CreateTexture(nil, "OVERLAY")}
-            point.back:SetColorTexture(0, 0, 0, 1)
+            point.back:SetTexture(CIRCLE)
+            point.back:SetVertexColor(0, 0, 0, 1)
+            point.fill:SetTexture(CIRCLE)
             point.fill:SetPoint("TOPLEFT", point.back, "TOPLEFT", 1, -1)
             point.fill:SetPoint("BOTTOMRIGHT", point.back, "BOTTOMRIGHT", -1, 1)
             row.points[index] = point
         end
         local filled = index <= current
         local shown = index <= maximum and (filled or settings.empty)
-        point.back:SetSize(width - 1, settings.height)
-        point.back:ClearAllPoints()
-        point.back:SetPoint("CENTER", view.healthForeground, "BOTTOM",
-            (index - (maximum + 1) / 2) * width + settings.x, settings.y)
+        point.back:SetSize(settings.size, settings.size)
+        point.back:SetPoint("TOPLEFT", row, "TOPLEFT", (index - 1) * (settings.size + COMBO_GAP), 0)
         if filled then
-            point.fill:SetColorTexture(color[1], color[2], color[3], 1)
+            point.fill:SetVertexColor(color[1], color[2], color[3], 1)
         else
-            point.fill:SetColorTexture(0.2, 0.18, 0.15, 1)
+            point.fill:SetVertexColor(0.2, 0.18, 0.15, 1)
         end
         point.back:SetShown(shown)
         point.fill:SetShown(shown)
@@ -344,6 +363,44 @@ function Runtime:UpdateTotemIcon(unit, view)
     self:ShowTotemIcon(view, texture)
 end
 
+function Runtime:WantsManaSeal(view)
+    return Extras.values.manaSeal.enabled and not view.friendlyNpc and not view.friendlyPlayer
+end
+
+-- Left of the bar, as far away as the buffs are on the right.
+function Runtime:PlaceManaSeal(view, frame, scale)
+    local settings = Extras.values.manaSeal
+    frame:ClearAllPoints()
+    frame:SetPoint("RIGHT", view.healthForeground, "LEFT",
+        (settings.x - view.importantBuffAnchor.x) / scale, settings.y / scale)
+end
+
+function Runtime:ShowManaSeal(view, texture)
+    if not texture then return hide(view.manaSealIcon) end
+    local size, frame = Extras.values.manaSeal.size, borderedIcon(view, "manaSealIcon")
+    frame:SetSize(size, size)
+    self:PlaceManaSeal(view, frame, 1)
+    frame.icon:SetTexture(texture)
+    frame.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    frame:Show()
+end
+
+local function manaSealTexture(unit)
+    for index = 1, 40 do
+        local ok, raw = pcall(C_UnitAuras.GetAuraDataByIndex, unit, index, "HARMFUL")
+        if not ok or type(raw) == "nil" then return nil end
+        local data = safe(raw, nil)
+        local spell = data and Shared.canAccessValue(data) and safe(data.spellId, nil)
+        if spell and namespace.AuraGroups.manaSealSpells[spell] then return safe(data.icon, nil) end
+    end
+end
+
+-- For clients without native aura containers; elsewhere see UpdateManaSeal.
+function Runtime:UpdateManaSealIcon(unit, view)
+    if Shared.supportsNativeAuraContainers() then return end
+    self:ShowManaSeal(view, C_UnitAuras and self:WantsManaSeal(view) and manaSealTexture(unit) or nil)
+end
+
 function Runtime:ShowClassIcon(view, class)
     if not class then return hide(view.classIcon) end
     local settings, frame = Extras.values.classIcon, borderedIcon(view, "classIcon")
@@ -461,8 +518,10 @@ end
 -- All features ----------------------------------------------------------------------------
 
 function Runtime:UpdateExtras(unit, view)
+    self:UpdateNpcPlace(unit, view)
     self:UpdateTargetName(unit, view)
     self:UpdateTotemIcon(unit, view)
+    self:UpdateManaSeal(unit, view)
     self:UpdateClassIcon(unit, view)
     self:UpdateSocialMark(unit, view)
     self:UpdateQuestProgress(unit, view)
@@ -471,7 +530,6 @@ end
 -- Parts whose layout follows the bar width.
 function Runtime:ResizeExtras(view)
     if view.targetAlert then layoutAlert(view.targetAlert, view.healthForeground:GetWidth()) end
-    if self.comboView == view then self:UpdateComboPoints() end
 end
 
 -- After any change in the Extras panel.

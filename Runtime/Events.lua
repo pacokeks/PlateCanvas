@@ -63,6 +63,7 @@ function Runtime:OnUpdate(elapsed)
         self.pendingAuras[unit] = nil
         if self:UpdateFixate(unit, view) then self.pendingThreat[unit] = true end
         self:UpdateAuras(unit)
+        self:UpdateManaSealIcon(unit, view)
     end
     if next(self.pendingAuraGroups) then self:BuildAuraGroups() end
     local pending = self.pendingThreat
@@ -355,6 +356,10 @@ end
 -- Registered for the player only; every other event is registered for all units.
 local PLAYER_EVENTS = {UNIT_SPELLCAST_SUCCEEDED = true}
 
+function Runtime:ApplyClientSettings()
+    self.zoneSettingsPending = not NameplateCVars:Apply()
+end
+
 function Runtime:OnEvent(event, unit, _, spellID, standardInterrupter, empowerInterrupter)
     if event == "PLAYER_LEAVING_WORLD" then
         self.playerFixates = nil
@@ -364,7 +369,7 @@ function Runtime:OnEvent(event, unit, _, spellID, standardInterrupter, empowerIn
         self.viewDistancePending = not NameplateCVars:RaiseViewDistance()
     end
     if event == "PLAYER_UPDATE_RESTING" or NameplateCVars:Due(event, self.zoneSettingsPending) then
-        self.zoneSettingsPending = not NameplateCVars:ApplyZone()
+        self:ApplyClientSettings()
     end
     if event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_REGEN_ENABLED" and self.nativeSizePending then
         self:RefreshNativeNameplateSize()
@@ -397,8 +402,19 @@ local function followQuestie(self)
     local questie = Questie and Questie.API
     if not questie or self.questieCallbacksRegistered then return end
     self.questieCallbacksRegistered = true
+    local waiting
     local function refresh()
-        if Config.showQuestIcons then self:RefreshQuestIcons() end
+        if waiting then return end
+        -- Questie reports many quests in a row.
+        waiting = true
+        C_Timer.After(0.2, function()
+            waiting = nil
+            self:RefreshQuestIcons()
+        end)
+    end
+    local tooltips = Shared.questieTooltips()
+    for _, method in ipairs({"RegisterQuestStartTooltip", "RemoveQuest"}) do
+        if tooltips and tooltips[method] then hooksecurefunc(tooltips, method, refresh) end
     end
     if questie.RegisterOnReady then questie.RegisterOnReady(refresh) end
     if questie.RegisterForQuestUpdates then questie.RegisterForQuestUpdates(refresh) end
@@ -410,7 +426,7 @@ function Runtime:Enable()
 
     self:RefreshNativeNameplateSize()
     self.viewDistancePending = not NameplateCVars:RaiseViewDistance()
-    self.zoneSettingsPending = not NameplateCVars:ApplyZone()
+    self:ApplyClientSettings()
     -- Cast time with one decimal from the first tenth of a second on.
     self.castTimeFormatter = numberFormatter()
     self.castTimeFormatter:AddBreakpoint({threshold = 0, step = 0.1, format = "%.1f"})

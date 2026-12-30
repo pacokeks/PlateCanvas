@@ -300,7 +300,7 @@ function Runtime:CreateNativeAuraContainers(view, unit)
     restricted:SetAllPoints()
     local crowdControlBox = nativeContainer({layer = restricted,
         anchor = view.importantBuffAnchor, groups = crowdControl, lineSize = lineSize}, unit)
-    view.auraBoxes = {debuffBox, buffBox, crowdControlBox}
+    view.auraBoxes = {debuffBox, buffBox, crowdControlBox, view.manaSealBox}
     view.auraContainer, view.importantBuffContainer, view.crowdControlContainer =
         debuffBox.container, buffBox.container, crowdControlBox.container
 
@@ -339,6 +339,7 @@ end
 
 -- Whether the plate shows a group with its current type and settings.
 local function wantsGroup(group, state)
+    if group.manaSeal then return state.manaSeal end
     -- Forever has no death knights.
     if group.deathKnight and Client:Flavor() == "forever" then return false end
     if group.purgeable then return state.dispelMode == group.dispelMode end
@@ -357,6 +358,7 @@ function Runtime:ApplyAuraVisibility(view, mayBuild)
         debuffs = self:ShouldShowPlateAura(view, "showDebuffs"),
         buffs = self:ShouldShowPlateAura(view, "showBuffs"),
         friendlyPlayer = view.friendlyPlayer == true, dispelMode = AuraGroups:DispelMode(view),
+        manaSeal = self:WantsManaSeal(view),
     }
     local complete = true
     for _, box in ipairs(view.auraBoxes) do
@@ -411,6 +413,44 @@ function Runtime:ApplyAuraSettings()
             self:UpdateAuras(unit)
         end
     end
+end
+
+-- Mana seal ---------------------------------------------------------------------------------
+
+local function manaSealButton(button)
+    local text = AuraGroups:TimerText()
+    text.aboveSwipe = true
+    text.color = Config.colors.debuffTimer
+    setUpButton(button, {text = text})
+end
+
+-- Its own container, so it needs none of the regular aura settings.
+function Runtime:UpdateManaSeal(unit, view)
+    if not Shared.supportsNativeAuraContainers() then return self:UpdateManaSealIcon(unit, view) end
+    local box = view.manaSealBox
+    if not box then
+        if not self:WantsManaSeal(view) then return end
+        local front = view.healthForeground
+        local layer = CreateFrame("Frame", nil, front, "DisableUntrustedLayoutScriptsTemplate")
+        layer:SetFrameLevel(front:GetFrameLevel() + 5)
+        layer:SetSize(1, 1)
+        box = nativeContainer({layer = layer, anchor = {itemPoint = "RIGHT", flowDirection = "Left"},
+            groups = AuraGroups.manaSealGroups, lineSize = Config.auraIconSize + Config.auraIconSpacing,
+            initialize = manaSealButton}, unit)
+        box.unit = unit
+        view.manaSealBox = box
+        view.auraBoxes = view.auraBoxes or {}
+        table.insert(view.auraBoxes, box)
+    elseif box.unit ~= unit then
+        box.container:SetUnit(unit)
+        box.container:SetEnabled(true)
+        box.unit = unit
+    end
+    -- The buttons belong to Blizzard once set up, so the size scales their layer.
+    local scale = namespace.Extras.values.manaSeal.size / Config.auraIconSize
+    box.layer:SetScale(scale)
+    self:PlaceManaSeal(view, box.layer, scale)
+    self:ApplyAuraVisibility(view)
 end
 
 -- Own icon frames ---------------------------------------------------------------------------

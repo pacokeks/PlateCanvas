@@ -94,6 +94,14 @@ end
 local GATES = {
     role = function(values, key) return key ~= "tank" or not values.auto end,
     classIcon = function(values, key) return key == "enemy" or key == "friendly" or values.enemy or values.friendly end,
+    npcPlace = function(values, key)
+        if key == "below" then return values.signs end
+        return key ~= "height" or values.raise
+    end,
+    plateSize = function(values, key)
+        if key == "minScale" then return values.setMinScale end
+        return key ~= "size" or values.setSize
+    end,
     social = function(values, key) return key == "friends" or key == "guild" or values.friends or values.guild end,
     targetName = function(values, key)
         return key == "enabled" or values.enabled and (key ~= "highlightColor" or values.highlight)
@@ -127,6 +135,24 @@ end
 
 -- Look ---------------------------------------------------------------------------------------
 
+-- WoW's switches; below the one for all NPCs, PlateCanvas' own for each NPC type.
+local function shownPlates(menu)
+    local rows = {}
+    for index, group in ipairs(namespace.NameplateCVars.shownPlates) do
+        local function get() return menu:PlatesShown(group.cvar) end
+        rows[#rows + 1] = {kind = "toggle", label = group.label, desc = group.desc, blizzard = true, standard = true,
+            when = function() return get() ~= nil end, get = get,
+            set = function(shown) menu:SetPlatesShown(group.cvar, shown) end}
+        for _, npc in ipairs(index == 1 and menu.npcTypes or {}) do
+            rows[#rows + 1] = {kind = "toggle", label = npc.label, standard = true,
+                when = function() return get() ~= false end,
+                get = function() return not PlateTypes:IsHidden(npc.key) end,
+                set = function(shown) core():SetPlateTypeShown(npc.key, shown) end}
+        end
+    end
+    return rows
+end
+
 local function general()
     local menu = namespace.Menu
     local function pending() return core().database.nameplateMode ~= Config.nameplateMode end
@@ -136,7 +162,7 @@ local function general()
         for index, design in ipairs(namespace.Designs.list) do list[index] = {key = design.key, label = design.label} end
         return list
     end
-    return {
+    return join(
         heading("Nameplates"),
         {kind = "choice", label = "Nameplate mode", desc = "Custom plates, or Blizzard's plates in your colors.",
             blizzard = true, choices = Shared.NAMEPLATE_MODES, standard = Standard.nameplateMode,
@@ -150,14 +176,17 @@ local function general()
             blizzard = true, when = function() return menu:CritterNamesShown() ~= nil end,
             get = function() return menu:CritterNamesShown() end,
             set = function(shown) menu:SetCritterNames(shown) end},
+        heading("Shown nameplates"), shownPlates(menu),
+        heading("Friendly NPC names"), extras("npcPlace"),
+        features.plateSize and heading("WoW nameplate size") or {},
+        features.plateSize and extras("plateSize") or {},
         heading("Settings window"),
         {kind = "choice", label = "Design", desc = "Changing the design reloads the UI.", blizzard = true,
             choices = designs, get = function() return namespace.Designs.active end,
             set = function(key) core():SetDesign(key) end},
         heading("Reset"),
         {kind = "button", label = "Reset to Standard", desc = "All settings of this profile. Asks first, then reloads.",
-            text = "Reset", blizzard = true, click = function() menu:ConfirmResetDefaults() end},
-    }
+            text = "Reset", blizzard = true, click = function() menu:ConfirmResetDefaults() end})
 end
 
 local function healthBar()
@@ -303,6 +332,7 @@ local function auras()
         position("debuffs", debuffs),
         with(switch("debuffsAboveName", "In front of name and level", "Debuffs cover the enemy's name and level."),
             {shows = debuffs}),
+        heading("Mana seal"), extras("manaSeal"),
         heading("Dispels"),
         switch("showOwnDispels", "Dispels I can use", "Green border on enemy buffs you can remove."),
         switch("showAllDispels", "Dispels for everyone", "Also Magic and Enrage buffs you cannot remove."))
@@ -391,7 +421,7 @@ end
 local function icons()
     local quest, icon = {text = "questMarker"}, {text = "questIcon"}
     local function questShown() return TextSettings:IsShown("questMarker") end
-    local function iconsShown() return Config.showQuestIcons end
+    local function iconsShown()  return Config.showQuestIcons end
     local markers = {}
     if namespace.Client:Flavor() == "forever" then
         markers = {heading("Elite and rare"), {kind = "choice", label = "Marker style", desc = "How elites and rares are marked.",
@@ -416,9 +446,9 @@ local function icons()
         position("questMarker", quest, questShown),
         extras("quest", "Shows your progress, such as 3/8, in place of the ! marker. Needs Show quest marker."),
         heading("Quest icons"),
-        {kind = "toggle", label = "Show quest icons", shows = icon,
-            desc = "Blizzard's and Questie's quest icons above nameplates. If you see two, turn off Questie's own nameplate icons.",
-            get = iconsShown, set = function(shown) core():SetQuestIconsShown(shown) end},
+        with(switch("showQuestIcons", "Show quest icons",
+            "The loot bag and other icons on units you need for a quest. If you see two, turn off Questie's own nameplate icons."),
+            {shows = icon}),
         with(slider(TextSettings.questIconSize, "Size", "Size of the icon.", function() return Config.questIconSize end,
             function(value) core():SetQuestIconSize(value) end, 16), {shows = icon, when = iconsShown}),
         position("questIcon", icon, iconsShown),

@@ -34,6 +34,11 @@ local function mainPage(self)
     add({"choice", "Design (reloads the UI)", "PlateCanvasDesign", designChoices,
         function(key) return namespace.Designs.active == key end, function(key) core:SetDesign(key) end})
     if custom then add(Menu.Switch("Show NPC nameplates above players", "npcAbovePlayers")) end
+    local npcs = namespace.NameplateCVars.shownPlates[1].cvar
+    if self:PlatesShown(npcs) ~= nil then
+        add({"toggle", "Show friendly NPC nameplates", function() return self:PlatesShown(npcs) end,
+            function(shown) self:SetPlatesShown(npcs, shown) end})
+    end
     if self:CritterNamesShown() ~= nil then
         add({"toggle", "Show floating critter names", function() return self:CritterNamesShown() end,
             function(shown) self:SetCritterNames(shown) end})

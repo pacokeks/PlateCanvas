@@ -139,7 +139,10 @@ function PlateTypes:Initialize(database)
         if style.offset == nil and database.plateOffsetY ~= Config.plateOffsetY then
             self:Set(key, "offset", database.plateOffsetY)
         end
-        if self:IsNpc(key) then self:Set(key, "enabled", old.enabled) end
+        if self:IsNpc(key) then
+            self:Set(key, "enabled", old.enabled)
+            self:Set(key, "showPlate", old.showPlate)
+        end
     end
     local npc = type(database.friendlyNpc) == "table" and database.friendlyNpc
     if npc then
@@ -224,6 +227,12 @@ end
 function PlateTypes:IsEnabled(key)
     local style = self.styles and self.styles[key]
     return not style or style.enabled ~= false
+end
+
+-- Hidden types show neither PlateCanvas' nor Blizzard's plate.
+function PlateTypes:IsHidden(key)
+    local style = self.styles and self.styles[key]
+    return style ~= nil and style.showPlate == false
 end
 
 function PlateTypes:GetDimensions(view, inCombat)

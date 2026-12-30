@@ -42,13 +42,12 @@ function Runtime:SetProfileMarker(view, text, isQuest)
 end
 
 Runtime.QUEST_AVAILABLE = "Interface\\GossipFrame\\AvailableQuestIcon"
-local QUEST_TURN_IN = "Interface\\GossipFrame\\ActiveQuestIcon"
 
 -- The client's cursor for a unit is the only hint that an NPC offers or takes a quest. It
 -- comes as an atlas, a path or a file ID, depending on the client.
 local cursorProbe, cursorFiles
-local function questGiverIcon(unit)
-    if not SetUnitCursorTexture then return nil end
+local function hasQuestCursor(unit)
+    if not SetUnitCursorTexture then return false end
     if not cursorProbe then
         cursorProbe, cursorFiles = UIParent:CreateTexture(nil, "BACKGROUND"), {}
         cursorProbe:Hide()
@@ -60,13 +59,12 @@ local function questGiverIcon(unit)
         end
     end
     cursorProbe:SetTexture(nil)
-    local ok, found = pcall(SetUnitCursorTexture, cursorProbe, unit)
-    if not ok or not DisplayText:SafeValue(found, false) then return nil end
+    -- The last argument includes NPCs that already have a sign above their head.
+    local ok, found = pcall(SetUnitCursorTexture, cursorProbe, unit, nil, true)
+    if not ok or not DisplayText:SafeValue(found, false) then return false end
     local cursor = cursorProbe.GetAtlas and DisplayText:SafeValue(cursorProbe:GetAtlas(), nil)
         or DisplayText:SafeValue(cursorProbe:GetTexture(), nil)
-    cursor = tostring(cursorFiles[cursor] or cursor):lower()
-    if cursor:find("questturnin", 1, true) then return QUEST_TURN_IN end
-    return cursor:find("quest", 1, true) and Runtime.QUEST_AVAILABLE or nil
+    return tostring(cursorFiles[cursor] or cursor):lower():find("quest", 1, true) ~= nil
 end
 
 local function questieIcon(unit)
@@ -78,12 +76,42 @@ local function questieIcon(unit)
     end
 end
 
+-- Where Questie lists the quests of each NPC; not part of its public API.
+function Shared.questieTooltips()
+    return QuestieLoader and QuestieLoader.ImportModule and QuestieLoader:ImportModule("QuestieTooltips") or nil
+end
+
+local function isQuestieGiver(npc)
+    local api = Questie and Questie.API
+    local tooltips = npc and api and api.isReady and Shared.questieTooltips()
+    for _, entry in pairs(tooltips and tooltips.lookupByKey and tooltips.lookupByKey["m_" .. npc] or {}) do
+        if entry.type == "Finisher" or entry.type == "NPC" then return true end
+    end
+    return false
+end
+
+-- WoW's "!" and "?" are part of the game world, always behind nameplates and out of reach
+-- for addons. So the plate makes room: it moves below the sign.
+function Runtime:UpdateNpcPlace(unit, view)
+    local place, shift = Extras.values.npcPlace, 0
+    if view.friendlyNpc and view.unitCategory ~= "critter" then
+        if place.signs and (hasQuestCursor(unit) or isQuestieGiver(view.identity.profileNpcId)) then
+            shift = -place.below
+        elseif place.raise then
+            shift = place.height
+        end
+    end
+    if (view.npcShift or 0) == shift then return end
+    view.npcShift = shift
+    self:ApplyPlatePosition(view, view.basePlate)
+end
+
 -- Questie knows what kind of objective a unit is; Blizzard's icons cover the rest.
 function Runtime:UpdateQuestIcon(unit, view)
+    self:UpdateNpcPlace(unit, view)
     local texture
     if Config.showQuestIcons and not view.friendlyPlayer then
-        texture = questieIcon(unit) or view.friendlyNpc and questGiverIcon(unit)
-            or self:IsQuestUnit(unit) and Runtime.QUEST_AVAILABLE or nil
+        texture = questieIcon(unit) or self:IsQuestUnit(unit) and Runtime.QUEST_AVAILABLE or nil
     end
     self:SetQuestIcon(view, texture)
 end
@@ -92,7 +120,11 @@ function Runtime:SetQuestIcon(view, texture)
     local icon = view.questIcon
     if texture then
         if not icon then
-            icon = view.healthForeground:CreateTexture(nil, "OVERLAY")
+            -- In front of every other part of the plate; buffs with their effects reach about 20.
+            local layer = CreateFrame("Frame", nil, view.healthForeground)
+            layer:SetFrameLevel(view.healthForeground:GetFrameLevel() + 30)
+            layer:SetAllPoints(view.healthForeground)
+            icon = layer:CreateTexture(nil, "OVERLAY")
             view.questIcon = icon
         end
         local offset = Config.textOffsets.questIcon

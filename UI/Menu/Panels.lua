@@ -91,6 +91,18 @@ local function nameRows()
             function(key) return Config.classificationMarkerStyle == key end,
             function(key) core():SetClassificationMarkerStyle(key) end}
     end
+    rows[#rows + 1] = {"section", "SHOWN NAMEPLATES"}
+    for _, npc in ipairs(Menu.npcTypes) do
+        rows[#rows + 1] = {"toggle", npc.label, function() return not namespace.PlateTypes:IsHidden(npc.key) end,
+            function(shown) core():SetPlateTypeShown(npc.key, shown) end}
+    end
+    -- The first group, all NPCs, is on the main page.
+    for index, group in ipairs(namespace.NameplateCVars.shownPlates) do
+        if index > 1 and Menu:PlatesShown(group.cvar) ~= nil then
+            rows[#rows + 1] = {"toggle", group.label, function() return Menu:PlatesShown(group.cvar) end,
+                function(shown) Menu:SetPlatesShown(group.cvar, shown) end}
+        end
+    end
     return rows
 end
 

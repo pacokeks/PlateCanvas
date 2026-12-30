@@ -12,6 +12,7 @@ local Runtime = {
     pendingThreat = {},       -- unit -> true, player covers all plates
     castingPlates = {},       -- unit -> view
     friendlyPlates = {},      -- unit -> Blizzard plate left to Blizzard
+    hiddenPlates = {},        -- unit -> {blizzardUnitFrame} of a hidden NPC type
     friendlyFactionBadges = {},
     pandemicButtons = setmetatable({}, {__mode = "k"}),
     blizzardFrameStates = setmetatable({}, {__mode = "k"}),

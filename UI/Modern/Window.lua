@@ -270,6 +270,42 @@ local function titleBar(self, frame)
     drag:SetScript("OnDragStop", function() frame:StopMovingOrSizing() end)
 end
 
+-- Only the height changes: rows have a fixed width. It is kept for all profiles.
+local function createResizeGrip(self, frame)
+    local saved = namespace.Profiles.database
+    local function fit(height) self.scroll:SetHeight(height - 74 - PREVIEW_HEIGHT) end
+    local function highest() return math.max(HEIGHT, UIParent:GetHeight()) end
+    local height = tonumber(saved.windowHeight) or HEIGHT
+    height = math.min(math.max(height, HEIGHT), highest())
+    frame:SetHeight(height)
+    fit(height)
+    frame:SetResizable(true)
+    frame:SetScript("OnSizeChanged", function(_, _, new) fit(new) end)
+
+    local grip = CreateFrame("Button", nil, frame)
+    self.grip = grip
+    grip:SetSize(16, 16)
+    grip:SetPoint("BOTTOMRIGHT", -2, 2)
+    grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    grip:SetScript("OnMouseDown", function()
+        GameTooltip:Hide()
+        frame:SetResizeBounds(WIDTH, HEIGHT, WIDTH, highest())
+        frame:StartSizing("BOTTOM")
+    end)
+    grip:SetScript("OnMouseUp", function()
+        frame:StopMovingOrSizing()
+        saved.windowHeight = math.floor(frame:GetHeight() + 0.5)
+    end)
+    grip:SetScript("OnEnter", function()
+        GameTooltip:SetOwner(grip, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Drag to change the height")
+        GameTooltip:Show()
+    end)
+    grip:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
 function Modern:CreateWindow(menu)
     self.menu = menu
     menu.modern = self
@@ -290,7 +326,8 @@ function Modern:CreateWindow(menu)
     local scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
     self.scroll = scroll
     scroll:SetPoint("TOPLEFT", CONTENT_X, -60 - PREVIEW_HEIGHT)
-    scroll:SetSize(Rows.WIDTH, HEIGHT - 74 - PREVIEW_HEIGHT)
+    scroll:SetWidth(Rows.WIDTH)
+    createResizeGrip(self, frame)
 
     self.pages = namespace.ModernPages:Build(Config.nameplateMode == "blizzard")
     createTabs(self, frame)

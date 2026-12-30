@@ -49,6 +49,7 @@ local SWITCH_REDRAW = {
     npcAbovePlayers = redrawMarks, easyTotemTarget = redrawMarks, platerDoubleArrows = redrawMarks,
     whiteTargetOutline = redrawMarks, targetHighlightEnabled = redrawMarks, darkFocusEnabled = redrawMarks, focusBorderEnabled = redrawMarks,
     showCastTargetName = redraw("UpdateCastTargets"),
+    showQuestIcons = redraw("RefreshQuestIcons"),
     firstNameOnly = redraw("RefreshClassificationMarkers"),
     hideFurnitureNames = redraw("RefreshClassificationMarkers"),
     showFactionBadge = redraw("RefreshFactionBadges"),
@@ -139,6 +140,15 @@ end
 
 function Core:SetDebuffSize(step) return setAuraSize(self, AURA_SIZES.debuff, step) end
 function Core:SetBuffSize(step) return setAuraSize(self, AURA_SIZES.buff, step) end
+
+-- Friendly NPCs, neutral NPCs and critters: WoW can only switch all three together.
+function Core:SetPlateTypeShown(key, shown)
+    local value
+    if not shown then value = false end
+    namespace.PlateTypes:Set(key, "showPlate", value)
+    namespace.Runtime:RefreshPlateType(key, true)
+    refreshMenu()
+end
 
 -- Target marks ---------------------------------------------------------------------------
 
@@ -246,12 +256,6 @@ function Core:SetThreatTextStyle(size, outline, colored)
     refreshMenu()
 end
 
-function Core:SetQuestIconsShown(shown)
-    store(self, "showQuestIcons", shown)
-    self.runtime:RefreshQuestIcons()
-    refreshMenu()
-end
-
 function Core:SetQuestIconSize(size)
     namespace.TextSettings:SetQuestIconSize(size)
     self.runtime:RefreshQuestIcons()
@@ -320,6 +324,7 @@ end
 function Core:ResetDefaults()
     if InCombatLockdown and InCombatLockdown() then return false end
     _G.PlateCanvasDB = namespace.Profiles:Select("Standard")
+    namespace.Profiles.database.shownStandard = nil
     ReloadUI()
     return true
 end
@@ -347,7 +352,7 @@ function Core:SetExtra(feature, field, value)
     -- A newly picked design brings its own size.
     local loads = value ~= before and Extras:Field(feature, field).loads
     for key, loaded in pairs(loads and loads[value] or {}) do Extras:Set(feature, key, loaded) end
-    self.runtime:ApplyExtras()
+    if feature == "plateSize" then self.runtime:ApplyClientSettings() else self.runtime:ApplyExtras() end
     namespace.ExtrasMenu:Refresh()
     namespace.Preview:Refresh()
     return true

@@ -154,10 +154,14 @@ local HANDLERS = {
     SPELLS_CHANGED = roleChanged, GROUP_ROSTER_UPDATE = roleChanged,
 }
 
+function BlizzardRuntime:ApplyClientSettings()
+    zonePending = not NameplateCVars:Apply()
+end
+
 local function onEvent(_, event, unit)
     if not active then return end
     if event == "PLAYER_UPDATE_RESTING" or NameplateCVars:Due(event, zonePending) then
-        zonePending = not NameplateCVars:ApplyZone()
+        BlizzardRuntime:ApplyClientSettings()
     end
     local handler = HANDLERS[event]
     if handler then return handler(unit) end
@@ -178,7 +182,7 @@ end
 function BlizzardRuntime:Enable()
     if active then return self:ApplyColors() end
     active = true
-    zonePending = not NameplateCVars:ApplyZone()
+    self:ApplyClientSettings()
     if not hookInstalled and hooksecurefunc and CompactUnitFrame_UpdateHealthColor then
         hooksecurefunc("CompactUnitFrame_UpdateHealthColor", afterBlizzardColor)
         hookInstalled = true

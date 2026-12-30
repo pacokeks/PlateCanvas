@@ -81,7 +81,7 @@ local TEXT_EXTRAS = {
         menu:ShowSliderValue(controls.threatTextSize, Config.threatTextSize, 10)
     end},
     {element = "questIcon", frame = "questIconControls", refresh = function(menu, controls)
-        controls.questIcon:Refresh(Config.showQuestIcons)
+        controls.showQuestIcons:Refresh(Config.showQuestIcons)
         menu:ShowSliderValue(controls.questIconSize, Config.questIconSize, 16)
     end},
 }

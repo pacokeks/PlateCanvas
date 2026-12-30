@@ -63,6 +63,14 @@ function Runtime:SetBlizzardFrameHidden(view, hide)
     state.alpha = nil
 end
 
+-- Hands the Blizzard frame of a hidden NPC back.
+function Runtime:RevealPlate(unit)
+    local hidden = self.hiddenPlates[unit]
+    if not hidden then return end
+    self.hiddenPlates[unit] = nil
+    self:SetBlizzardFrameHidden(hidden, false)
+end
+
 -- Friendly player plates in combat ------------------------------------------------------------
 
 -- Protected friendly player plates stay Blizzard's; PlateCanvas only styles their font
@@ -204,6 +212,22 @@ function Runtime:AddPlate(unit)
         npcType = "critter"
     elseif friendlyNpc then
         npcType = neutralNpc and "neutralNpc" or "friendlyNpc"
+    end
+    local hide = npcType and PlateTypes:IsHidden(npcType)
+    local hidden = self.hiddenPlates[unit]
+    if hidden and not (hide and hidden.blizzardUnitFrame == unitFrame) then
+        self:RevealPlate(unit)
+        hidden = nil
+    end
+    if hide then
+        if view then self:RemovePlate(unit) end
+        if not unitFrame then return false, "no-unit-frame" end
+        if not hidden then
+            hidden = {blizzardUnitFrame = unitFrame}
+            self.hiddenPlates[unit] = hidden
+            self:SetBlizzardFrameHidden(hidden, true)
+        end
+        return nil, "type-hidden"
     end
     local enabled = not npcType or PlateTypes:IsEnabled(npcType)
     if view and not enabled and protected then
@@ -360,6 +384,7 @@ function Runtime:RemovePlate(unit)
         self.pendingPlates[unit] = nil
         self:RefreshUpdateDriver()
     end
+    self:RevealPlate(unit)
     if self:RemoveFriendlyPlate(unit) then return end
     local view = self.activePlates[unit]
     if not view then return end
@@ -380,6 +405,10 @@ function Runtime:RemovePlate(unit)
     for _, key in ipairs(CONTAINERS) do
         if view[key] then view[key]:SetEnabled(false) end
     end
+    if view.manaSealBox then
+        view.manaSealBox.container:SetEnabled(false)
+        view.manaSealBox.unit = nil
+    end
     for i = 1, view.shownAuraCount or 0 do self.pandemicButtons[view.auras[i]] = nil end
     view.auraLayer:Hide()
     view.importantBuffLayer:Hide()
@@ -392,7 +421,7 @@ function Runtime:ReleaseAllPlates()
     self.friendlyNpcAttachPending = nil
     -- Collected first: RemovePlate changes both tables.
     local units = {}
-    for _, plates in ipairs({self.activePlates, self.friendlyPlates}) do
+    for _, plates in ipairs({self.activePlates, self.friendlyPlates, self.hiddenPlates}) do
         for unit in pairs(plates) do units[#units + 1] = unit end
     end
     for _, unit in ipairs(units) do self:RemovePlate(unit) end
