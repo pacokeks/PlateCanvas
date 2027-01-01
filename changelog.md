@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.5
+
+### Fixed
+
+- Target arrows, the target glow and the health bar background no longer turn green. PlateCanvas now includes these graphics.
+
 ## 1.1.4
 
 ### Added

@@ -4,8 +4,6 @@ local enemy = namespace.plateDefaults.enemynpc
 local colors = namespace.colors
 local friendly = namespace.plateDefaults.friendlynpc
 local media = "Interface\\AddOns\\PlateCanvas\\media\\"
-local plater = "Interface\\AddOns\\Plater\\"
-local hasPlater = C_AddOns and C_AddOns.GetAddOnInfo and C_AddOns.GetAddOnInfo("Plater") ~= nil
 
 config.healthWidth, config.healthHeight = unpack(enemy.health)
 config.castHeight = enemy.cast[2]
@@ -28,8 +26,7 @@ config.targetArrowWidth = 22
 config.targetArrowScale = 1
 config.targetArrowHeightScale = 1.6
 config.targetArrowX = 15
-config.targetArrowTexture = hasPlater and (plater .. "media\\arrow_double_right_64") or config.targetArrowTexture
-config.targetGlowTexture = hasPlater and (plater .. "images\\selection_indicator3") or (media .. "TargetGlow")
+config.targetGlowTexture = media .. "TargetGlow"
 config.targetGlowColor = {0, 0.521568, 1, 1}
 config.targetGlowHeight = 18
 config.auraIconSize = 21
@@ -37,7 +34,7 @@ config.auraIconHeight = 14
 config.auraFontSize = 8
 config.healthTexture = media .. "Health"
 config.castTexture = media .. "Cast"
-config.backgroundTexture = hasPlater and (plater .. "images\\bar4_vidro") or (media .. "Background")
+config.backgroundTexture = media .. "Background"
 config.profileFont = media .. "fonts\\Accidental Presidency.ttf"
 config.castTextDefaultColor = enemy.castColor
 config.healthTextDefaultColor = enemy.healthTextColor
